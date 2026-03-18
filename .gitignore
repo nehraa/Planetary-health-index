@@ -19,7 +19,43 @@ Thumbs.db
 
 # Environment
 .env
+.env.local
+.env.production
 
 # Python
 __pycache__/
 *.pyc
+*.pyo
+*.egg-info/
+venv/
+.venv/
+dist/
+build/
+
+# ML artifacts
+*.keras
+*.h5
+*.tflite
+*.onnx
+*.pkl
+model_export/
+logs/
+best_model.keras
+training_config.json
+
+# Data (large files)
+*.parquet
+*.feather
+
+# Docker
+docker-compose.override.yml
+
+# Kaggle
+kaggle/api/kaggle.json
+
+# Misc
+*.log
+*.pid
+*.sock
+tmp/
+temp/

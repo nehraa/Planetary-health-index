@@ -1,0 +1,14 @@
+{
+  "title": "Planetary Health Index — Environmental Data",
+  "id": "planetary-health-index/environmental-data",
+  "subtitle": "Real-time environmental data from public APIs",
+  "description": "Air quality, climate, fire, and CO2 data from OpenAQ, Open-Meteo, NASA FIRMS, and NOAA Mauna Loa for building environmental prediction models.",
+  "keywords": ["climate", "environment", "air-quality", "pollution", "time-series", "anomaly-detection"],
+  "licenses": [{"name": "CC0-1.0"}],
+  "resources": [
+    {"path": "openaq_measurements.csv", "description": "Air quality measurements from OpenAQ"},
+    {"path": "openmeteo_weather.csv", "description": "Historical weather from Open-Meteo"},
+    {"path": "mauna_loa_co2.csv", "description": "Weekly CO2 from NOAA Mauna Loa"},
+    {"path": "nasa_fires.csv", "description": "Fire detections from NASA FIRMS"}
+  ]
+}
