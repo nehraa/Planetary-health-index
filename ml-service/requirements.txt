@@ -1,0 +1,10 @@
+fastapi==0.104.1
+numpy==2.4.3
+pandas==3.0.1
+psycopg2-binary==2.9.11
+pydantic==2.12.5
+pydantic_core==2.41.5
+scikit-learn==1.8.0
+scipy==1.17.1
+statsmodels==0.14.6
+uvicorn==0.24.0

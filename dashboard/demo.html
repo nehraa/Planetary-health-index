@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Planetary Health Index — Demo</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🌍</text></svg>">
+  <style>
+    /* Extra demo-specific styles */
+    .demo-watermark {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%) rotate(-15deg);
+      font-family: var(--font-mono);
+      font-size: 8rem;
+      color: rgba(255, 45, 45, 0.03);
+      pointer-events: none;
+      z-index: 0;
+      white-space: nowrap;
+      letter-spacing: 0.3em;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Subtle watermark -->
+  <div class="demo-watermark">DEMO</div>
+
+  <!-- ============================== -->
+  <!-- DANGER ALERTS TICKER           -->
+  <!-- ============================== -->
+  <div class="ticker-bar" id="ticker-bar">
+    <div class="ticker-label">⚡ ALERTS</div>
+    <div class="ticker-track">
+      <div class="ticker-content" id="ticker-content">
+        <span class="ticker-item critical">🔴 CRITICAL: PM2.5 in Delhi exceeds 500μg/m³ — 5× WHO limit</span>
+        <span class="ticker-item alert">🟠 ALERT: Arctic sea ice extent 15% below 2020 average</span>
+        <span class="ticker-item warning">🟡 WARNING: CO₂ at Mauna Loa exceeds 425 ppm</span>
+        <span class="ticker-item critical">🔴 CRITICAL: Antarctic ice shelf fracture detected — Thwaites Glacier</span>
+        <span class="ticker-item alert">🟠 ALERT: Global wildfire activity 40% above 10-year average</span>
+        <span class="ticker-item warning">🟡 WARNING: Ocean surface temperature anomaly +1.2°C above normal</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Demo mode banner -->
+  <div class="demo-banner" style="max-width:1400px;margin:0 auto;">
+    ⚠️ <strong>DEMO MODE</strong> — Simulated data, no backend required. Run <code>demo.html</code> to see the dashboard in action.
+    &nbsp;·&nbsp; <a href="index.html" style="color:var(--text-primary);">Switch to Live Dashboard →</a>
+  </div>
+
+  <!-- ============================== -->
+  <!-- HEADER                         -->
+  <!-- ============================== -->
+  <header class="dashboard-header">
+    <h1 class="dashboard-title">Planetary Health Index</h1>
+    <p class="dashboard-subtitle">Watch Earth's health decline in real-time</p>
+    <div class="dashboard-timestamp">
+      <span id="current-time"></span> &nbsp;·&nbsp; Last update: <span id="last-update">—</span>
+    </div>
+  </header>
+
+  <!-- ============================== -->
+  <!-- SCORE HERO                     -->
+  <!-- ============================== -->
+  <section class="score-hero">
+    <div class="score-value score-danger" id="health-score">52</div>
+    <div class="score-label">Earth Health Score</div>
+    <div class="score-trend trend-down" id="score-trend">↓ −1.8%</div>
+  </section>
+
+  <!-- ============================== -->
+  <!-- MAIN GRID                      -->
+  <!-- ============================== -->
+  <main class="dashboard-grid">
+
+    <!-- ===== Gauge + Sub-scores ===== -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Health Breakdown</span>
+        <span class="card-badge" style="background:rgba(255,167,38,0.1);color:var(--danger-warning);border:1px solid rgba(255,167,38,0.2);">● DEMO</span>
+      </div>
+      <div class="gauge-container">
+        <div class="gauge-canvas-wrap">
+          <canvas id="gauge-canvas"></canvas>
+          <div class="gauge-center-label">
+            <div class="value text-warning" id="gauge-center-value">52</div>
+            <div class="label">Score</div>
+          </div>
+        </div>
+        <div class="sub-scores" id="sub-scores">
+          <div class="sub-score-row" data-metric="air">
+            <span class="sub-score-name">Air</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" id="bar-air" style="width:42%;background:#ff9800"></div></div>
+            <span class="sub-score-val" id="val-air" style="color:#ff9800">42</span>
+          </div>
+          <div class="sub-score-row" data-metric="climate">
+            <span class="sub-score-name">Climate</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" id="bar-climate" style="width:48%;background:#ff9800"></div></div>
+            <span class="sub-score-val" id="val-climate" style="color:#ff9800">48</span>
+          </div>
+          <div class="sub-score-row" data-metric="fire">
+            <span class="sub-score-name">Fire</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" id="bar-fire" style="width:36%;background:#f44336"></div></div>
+            <span class="sub-score-val" id="val-fire" style="color:#f44336">36</span>
+          </div>
+          <div class="sub-score-row" data-metric="ice">
+            <span class="sub-score-name">Ice</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" id="bar-ice" style="width:58%;background:#ffc107"></div></div>
+            <span class="sub-score-val" id="val-ice" style="color:#ffc107">58</span>
+          </div>
+          <div class="sub-score-row" data-metric="ocean">
+            <span class="sub-score-name">Ocean</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" id="bar-ocean" style="width:54%;background:#ffc107"></div></div>
+            <span class="sub-score-val" id="val-ocean" style="color:#ffc107">54</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Regional Heat Map ===== -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Regional Health Map</span>
+        <span class="card-badge" style="background:rgba(255,255,255,0.05);color:var(--text-muted);border:var(--border-subtle);">Simulated</span>
+      </div>
+      <div class="map-container">
+        <canvas id="region-map"></canvas>
+      </div>
+      <div class="map-legend">
+        <div class="map-legend-item"><div class="map-legend-swatch" style="background:#4caf50"></div>Healthy (80-100)</div>
+        <div class="map-legend-item"><div class="map-legend-swatch" style="background:#ffc107"></div>Caution (60-80)</div>
+        <div class="map-legend-item"><div class="map-legend-swatch" style="background:#ff9800"></div>Warning (40-60)</div>
+        <div class="map-legend-item"><div class="map-legend-swatch" style="background:#f44336"></div>Critical (0-40)</div>
+      </div>
+      <div class="region-panel" id="region-panel">
+        <div class="region-panel-header">
+          <span class="region-panel-name" id="region-name">—</span>
+          <button class="region-panel-close" onclick="document.getElementById('region-panel').classList.remove('active')">✕</button>
+        </div>
+        <div class="region-stats">
+          <div class="region-stat">
+            <div class="region-stat-value text-warning" id="region-score">—</div>
+            <div class="region-stat-label">Score</div>
+          </div>
+          <div class="region-stat">
+            <div class="region-stat-value" id="region-air">—</div>
+            <div class="region-stat-label">Air</div>
+          </div>
+          <div class="region-stat">
+            <div class="region-stat-value" id="region-climate">—</div>
+            <div class="region-stat-label">Climate</div>
+          </div>
+          <div class="region-stat">
+            <div class="region-stat-value" id="region-water">—</div>
+            <div class="region-stat-label">Water</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Trend Charts ===== -->
+    <div class="card full-width">
+      <div class="card-header">
+        <span class="card-title">30-Day Trends</span>
+        <span class="card-badge" style="background:rgba(255,167,38,0.1);color:var(--danger-warning);border:1px solid rgba(255,167,38,0.2);">● DEMO</span>
+      </div>
+      <div class="chart-tabs" id="chart-tabs">
+        <button class="chart-tab active" data-metric="aqi">AQI</button>
+        <button class="chart-tab" data-metric="temperature">Temp Anomaly</button>
+        <button class="chart-tab" data-metric="co2">CO₂</button>
+        <button class="chart-tab" data-metric="fires">Fire Count</button>
+        <button class="chart-tab" data-metric="ice">Ice Coverage</button>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="trend-chart"></canvas>
+      </div>
+      <div class="chart-legend">
+        <div class="chart-legend-item">
+          <div class="chart-legend-line" style="background:#ff4444"></div>
+          Current Period
+        </div>
+        <div class="chart-legend-item">
+          <div class="chart-legend-line dashed" style="color:rgba(255,255,255,0.25)"></div>
+          This Day Last Year
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Anomaly Feed ===== -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Anomaly Feed</span>
+        <span class="card-badge" style="background:rgba(255,167,38,0.1);color:var(--danger-warning);border:1px solid rgba(255,167,38,0.2);">● DEMO</span>
+      </div>
+      <div class="anomaly-feed" id="anomaly-feed">
+        <!-- Populated by simulation -->
+      </div>
+    </div>
+
+    <!-- ===== Correlation Insights ===== -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">Did You Know?</span>
+        <span class="card-badge" style="background:rgba(255,255,255,0.05);color:var(--text-muted);border:var(--border-subtle);">Insights</span>
+      </div>
+      <div class="correlation-grid" id="correlation-grid">
+        <div class="correlation-card">
+          <div class="correlation-icon">🏥</div>
+          <div class="correlation-text">When PM2.5 rises <strong>50μg/m³</strong>, emergency room visits increase <strong>12%</strong> within 48 hours.</div>
+          <div class="correlation-source">Source: Lancet Planetary Health, 2023</div>
+        </div>
+        <div class="correlation-card">
+          <div class="correlation-icon">🔥</div>
+          <div class="correlation-text">Regions with <strong>+2°C</strong> temperature anomaly see <strong>3× more</strong> wildfire ignitions.</div>
+          <div class="correlation-source">Source: Nature Climate Change, 2024</div>
+        </div>
+        <div class="correlation-card">
+          <div class="correlation-icon">🌊</div>
+          <div class="correlation-text">Every <strong>1mm/yr</strong> of sea level rise displaces approximately <strong>1 million</strong> coastal residents.</div>
+          <div class="correlation-source">Source: IPCC AR6, 2023</div>
+        </div>
+        <div class="correlation-card">
+          <div class="correlation-icon">🧊</div>
+          <div class="correlation-text">Arctic ice loss reduces Earth's <strong>albedo</strong>, absorbing <strong>0.5 W/m²</strong> more solar radiation since 1979.</div>
+          <div class="correlation-source">Source: NASA GISS</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Record Tracker ===== -->
+    <div class="card full-width">
+      <div class="card-header">
+        <span class="card-title">Record Tracker</span>
+        <span class="card-badge" style="background:rgba(255,167,38,0.1);color:var(--danger-warning);border:1px solid rgba(255,167,38,0.2);">● DEMO</span>
+      </div>
+      <div class="record-grid">
+        <div class="record-item">
+          <div class="record-count" id="records-broken">7</div>
+          <div class="record-label">Records Broken Today</div>
+        </div>
+        <div class="record-item">
+          <div class="record-detail" id="records-worst">
+            <div class="record-detail">Worst PM2.5 in <strong>Delhi</strong> since Jan 2023</div>
+            <div class="record-detail">Lowest Arctic ice extent for March on record</div>
+            <div class="record-detail">Highest North Atlantic SST anomaly ever recorded</div>
+          </div>
+        </div>
+        <div class="record-item">
+          <div class="record-detail" id="records-first">
+            <div class="record-detail">First <strong>Category 5</strong> cyclone in South Atlantic in 23 years</div>
+            <div class="record-detail">First consecutive month above <strong>1.5°C</strong> global anomaly</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ============================== -->
+  <!-- FOOTER                         -->
+  <!-- ============================== -->
+  <footer class="dashboard-footer">
+    <div class="footer-data">
+      Data: <a href="https://openaq.org" target="_blank">OpenAQ</a> ·
+      <a href="https://www.noaa.gov" target="_blank">NOAA</a> ·
+      <a href="https://nasa.gov" target="_blank">NASA</a> ·
+      <a href="https://www.usgs.gov" target="_blank">USGS</a> ·
+      <a href="https://gml.noaa.gov/ccgg/trends/" target="_blank">Mauna Loa</a>
+    </div>
+    <div class="footer-update">Demo mode — simulated data updates every 8 seconds</div>
+    <div class="footer-github">
+      <a href="https://github.com/planetary-health-index" target="_blank">⭐ Star on GitHub</a>
+    </div>
+  </footer>
+
+  <!-- ============================== -->
+  <!-- FLOATING CONTROLS              -->
+  <!-- ============================== -->
+  <div class="notification-toggle">
+    <button class="notif-btn" id="sound-toggle" title="Toggle alert sound">🔊</button>
+    <button class="notif-btn" id="alert-badge" title="Alerts" style="display:none">⚠</button>
+  </div>
+
+  <!-- ============================== -->
+  <!-- SCRIPTS                        -->
+  <!-- ============================== -->
+  <script src="js/charts.js"></script>
+  <script src="js/alerts.js"></script>
+
+  <!-- ============================== -->
+  <!-- DEMO SIMULATION ENGINE         -->
+  <!-- ============================== -->
+  <script>
+    /**
+     * DEMO MODE — Planetary Health Index Simulation
+     *
+     * This simulates a declining planetary health score with realistic-looking
+     * mock data. No backend required. Updates every 8 seconds.
+     */
+
+    (() => {
+      'use strict';
+
+      // --- Simulation State ---
+      let score = 52;
+      let subScores = { air: 42, climate: 48, fire: 36, ice: 58, ocean: 54 };
+      let tickCount = 0;
+      let regionScores = {
+        'N.Am': 62, 'S.Am': 48, 'Europe': 58, 'Africa': 38,
+        'Asia': 35, 'S.Asia': 28, 'Oceania': 52, 'Arctic': 22, 'Antarc': 40
+      };
+
+      // --- Mock Anomaly Data ---
+      const mockAnomalies = [
+        { severity: 'critical', title: 'PM2.5 in Delhi exceeds 500μg/m³', region: 'Delhi, India', z: 4.8 },
+        { severity: 'critical', title: 'Thwaites Glacier ice shelf fracture — mass loss accelerating', region: 'West Antarctica', z: 5.2 },
+        { severity: 'critical', title: 'Amazon deforestation rate hits 15-year high', region: 'Brazil', z: 4.1 },
+        { severity: 'critical', title: 'Record marine heatwave kills 90% of coral in section', region: 'Great Barrier Reef', z: 5.5 },
+        { severity: 'alert', title: 'Arctic sea ice 15% below 2020 baseline', region: 'Arctic Ocean', z: 3.1 },
+        { severity: 'alert', title: 'Wildfire activity 40% above decadal average', region: 'Global', z: 2.7 },
+        { severity: 'alert', title: 'Groundwater depletion accelerates in Punjab', region: 'India', z: 3.4 },
+        { severity: 'alert', title: 'Methane emissions spike 18% above seasonal norm', region: 'Siberia', z: 2.9 },
+        { severity: 'alert', title: 'Lake Chad shrinks to 10% of 1960s extent', region: 'Central Africa', z: 3.8 },
+        { severity: 'warning', title: 'Ocean surface temp +1.2°C above 1991-2020 mean', region: 'North Atlantic', z: 2.1 },
+        { severity: 'warning', title: 'CO₂ concentration at Mauna Loa exceeds 425 ppm', region: 'Hawaii, USA', z: 1.9 },
+        { severity: 'warning', title: 'Urban heat island effect intensifies in megacities', region: 'Global', z: 1.7 },
+        { severity: 'warning', title: 'Insect pollinator populations decline 25% year-over-year', region: 'Europe', z: 2.3 },
+        { severity: 'warning', title: 'Permafrost thaw releases 2× predicted methane', region: 'Canadian Arctic', z: 2.5 },
+        { severity: 'warning', title: 'Saharan dust plume reaches record extent over Atlantic', region: 'North Africa', z: 1.8 },
+      ];
+
+      const tickerMessages = [
+        '🔴 CRITICAL: PM2.5 in Delhi exceeds 500μg/m³ — 5× WHO limit',
+        '🟠 ALERT: Arctic sea ice extent 15% below 2020 average',
+        '🟡 WARNING: CO₂ at Mauna Loa exceeds 425 ppm',
+        '🔴 CRITICAL: Antarctic ice shelf fracture detected — Thwaites Glacier',
+        '🟠 ALERT: Global wildfire activity 40% above 10-year average',
+        '🟡 WARNING: Ocean surface temperature anomaly +1.2°C above normal',
+        '🔴 CRITICAL: Amazon deforestation rate 15-year high — 11,000 km² lost',
+        '🟠 ALERT: Groundwater depletion in India worst in satellite record',
+        '🟡 WARNING: Methane plume over Siberia 3× normal concentration',
+      ];
+
+      // --- DOM References ---
+      const scoreEl = document.getElementById('health-score');
+      const gaugeCenterEl = document.getElementById('gauge-center-value');
+      const trendEl = document.getElementById('score-trend');
+      const anomalyFeed = document.getElementById('anomaly-feed');
+      const recordsEl = document.getElementById('records-broken');
+      const lastUpdateEl = document.getElementById('last-update');
+
+      // --- Score Color Helpers ---
+      function scoreColor(val) {
+        if (val >= 80) return '#4caf50';
+        if (val >= 60) return '#ffc107';
+        if (val >= 40) return '#ff9800';
+        return '#f44336';
+      }
+
+      function scoreClass(val) {
+        if (val >= 80) return 'good';
+        if (val >= 60) return 'caution';
+        if (val >= 40) return 'warning';
+        return 'danger';
+      }
+
+      // --- Generate Trend Data ---
+      function generateTrendData(days, baseVal, decline, noise) {
+        const current = [];
+        const comparison = [];
+        for (let i = 0; i < days; i++) {
+          const progress = (days - i) / days;
+          current.push(baseVal + Math.sin(i * 0.4) * noise - decline * progress + (Math.random() - 0.5) * noise * 0.5);
+          comparison.push(baseVal + decline * 0.5 + Math.sin(i * 0.4) * noise * 0.7 - decline * 0.3 * progress + (Math.random() - 0.5) * noise * 0.3);
+        }
+        return { current, comparison };
+      }
+
+      const trendConfigs = {
+        aqi: { baseVal: 88, decline: 20, noise: 12, min: 0, max: 150, label: 'AQI' },
+        temperature: { baseVal: 0.8, decline: 0.6, noise: 0.2, min: -0.5, max: 2.5, label: '°C Anomaly' },
+        co2: { baseVal: 418, decline: 8, noise: 1.5, min: 410, max: 435, label: 'ppm' },
+        fires: { baseVal: 3200, decline: 800, noise: 500, min: 0, max: 6000, label: 'count' },
+        ice: { baseVal: 12.5, decline: 2, noise: 0.8, min: 5, max: 16, label: 'M km²' },
+      };
+
+      let currentMetric = 'aqi';
+
+      function renderTrendChart(metric) {
+        const canvas = document.getElementById('trend-chart');
+        if (!canvas) return;
+        const cfg = trendConfigs[metric];
+        const days = 30;
+        const labels = [];
+        const now = new Date();
+        for (let i = days - 1; i >= 0; i--) {
+          const d = new Date(now);
+          d.setDate(d.getDate() - i);
+          labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
+        }
+        const data = generateTrendData(days, cfg.baseVal, cfg.decline, cfg.noise);
+        Charts.LineChart(canvas, {
+          labels,
+          datasets: [
+            { label: 'Current', values: data.current, color: '#ff4444' },
+            { label: 'Last Year', values: data.comparison, color: 'rgba(255,255,255,0.25)', dashed: true }
+          ]
+        }, { minVal: cfg.min, maxVal: cfg.max });
+      }
+
+      // --- Render Heat Map ---
+      function renderHeatMap() {
+        const canvas = document.getElementById('region-map');
+        if (!canvas) return;
+
+        const regions = [
+          { name: 'N.Am', score: regionScores['N.Am'], path: [[0.08, 0.18], [0.25, 0.15], [0.28, 0.35], [0.22, 0.45], [0.12, 0.42], [0.05, 0.30]] },
+          { name: 'S.Am', score: regionScores['S.Am'], path: [[0.20, 0.50], [0.30, 0.48], [0.32, 0.65], [0.27, 0.85], [0.18, 0.78], [0.16, 0.58]] },
+          { name: 'Europe', score: regionScores['Europe'], path: [[0.43, 0.18], [0.55, 0.15], [0.58, 0.30], [0.50, 0.38], [0.42, 0.32]] },
+          { name: 'Africa', score: regionScores['Africa'], path: [[0.42, 0.40], [0.55, 0.38], [0.60, 0.55], [0.55, 0.75], [0.45, 0.78], [0.40, 0.58]] },
+          { name: 'Asia', score: regionScores['Asia'], path: [[0.56, 0.15], [0.80, 0.12], [0.85, 0.28], [0.78, 0.45], [0.62, 0.42], [0.58, 0.30]] },
+          { name: 'S.Asia', score: regionScores['S.Asia'], path: [[0.62, 0.42], [0.72, 0.40], [0.75, 0.55], [0.68, 0.58], [0.60, 0.52]] },
+          { name: 'Oceania', score: regionScores['Oceania'], path: [[0.78, 0.58], [0.90, 0.55], [0.92, 0.70], [0.88, 0.78], [0.78, 0.75]] },
+          { name: 'Arctic', score: regionScores['Arctic'], path: [[0.20, 0.05], [0.80, 0.03], [0.82, 0.12], [0.18, 0.14]] },
+          { name: 'Antarc', score: regionScores['Antarc'], path: [[0.15, 0.90], [0.85, 0.88], [0.88, 0.97], [0.12, 0.98]] },
+        ];
+        Charts.HeatMap(canvas, regions);
+      }
+
+      // --- Add Anomaly to Feed ---
+      function addAnomalyToFeed(a, prepend = true) {
+        const div = document.createElement('div');
+        div.className = `anomaly-item severity-${a.severity}`;
+        const timeAgo = a.timeAgo || 'just now';
+        div.innerHTML = `
+          <span class="anomaly-severity ${a.severity}">${a.severity.toUpperCase()}</span>
+          <div class="anomaly-body">
+            <div class="anomaly-title">${a.title}</div>
+            <div class="anomaly-meta">
+              <span>${a.region}</span>
+              <span class="z-score">Z=${a.z.toFixed(1)}</span>
+              <span>${timeAgo}</span>
+            </div>
+          </div>
+        `;
+        if (prepend) {
+          anomalyFeed.prepend(div);
+        } else {
+          anomalyFeed.appendChild(div);
+        }
+        // Keep max 20
+        while (anomalyFeed.children.length > 20) {
+          anomalyFeed.removeChild(anomalyFeed.lastChild);
+        }
+      }
+
+      // --- Update Score Display ---
+      function updateScoreDisplay(newScore, prevScore) {
+        const color = scoreColor(newScore);
+        const cls = scoreClass(newScore);
+
+        scoreEl.textContent = Math.round(newScore);
+        scoreEl.className = `score-value score-${cls}`;
+
+        if (newScore < prevScore) {
+          scoreEl.classList.add('declining');
+          setTimeout(() => scoreEl.classList.remove('declining'), 2000);
+          // Flash body border
+          document.body.style.boxShadow = 'inset 0 0 60px rgba(255, 45, 45, 0.2)';
+          setTimeout(() => { document.body.style.boxShadow = 'none'; }, 1500);
+        }
+
+        gaugeCenterEl.textContent = Math.round(newScore);
+        gaugeCenterEl.style.color = color;
+        Charts.GaugeChart(document.getElementById('gauge-canvas'), newScore);
+
+        const change = newScore - prevScore;
+        const sign = change > 0 ? '+' : '';
+        const arrow = change < 0 ? '↓' : change > 0 ? '↑' : '→';
+        const dir = change < 0 ? 'down' : change > 0 ? 'up' : 'stable';
+        trendEl.textContent = `${arrow} ${sign}${change.toFixed(1)}%`;
+        trendEl.className = `score-trend trend-${dir}`;
+
+        // Update sub-scores
+        Object.entries(subScores).forEach(([key, val]) => {
+          const bar = document.getElementById(`bar-${key}`);
+          const el = document.getElementById(`val-${key}`);
+          if (bar) {
+            bar.style.width = `${val}%`;
+            bar.style.background = scoreColor(val);
+          }
+          if (el) {
+            el.textContent = Math.round(val);
+            el.style.color = scoreColor(val);
+          }
+        });
+
+        // Timestamp
+        lastUpdateEl.textContent = new Date().toLocaleString('en-US', {
+          month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'
+        });
+      }
+
+      // --- Simulation Tick ---
+      function simulate() {
+        tickCount++;
+        const prevScore = score;
+
+        // Gradual score decline with some noise
+        const decline = 0.3 + Math.random() * 0.5;
+        const noise = (Math.random() - 0.45) * 1.5; // slight downward bias
+        score = Math.max(15, score - decline + noise);
+
+        // Sub-scores drift independently
+        Object.keys(subScores).forEach(key => {
+          const drift = (Math.random() - 0.4) * 2;
+          subScores[key] = Math.max(5, Math.min(95, subScores[key] + drift));
+        });
+
+        // Region scores drift
+        Object.keys(regionScores).forEach(key => {
+          const drift = (Math.random() - 0.42) * 1.5;
+          regionScores[key] = Math.max(5, Math.min(95, regionScores[key] + drift));
+        });
+
+        // Update displays
+        updateScoreDisplay(score, prevScore);
+        renderHeatMap();
+        renderTrendChart(currentMetric);
+
+        // Periodically add new anomalies
+        if (tickCount % 3 === 0) {
+          const anomaly = mockAnomalies[Math.floor(Math.random() * mockAnomalies.length)];
+          addAnomalyToFeed({
+            ...anomaly,
+            timeAgo: 'just now',
+            z: anomaly.z + (Math.random() - 0.5) * 0.5
+          });
+
+          // Add to ticker
+          const severityMap = { critical: 'critical', alert: 'alert', warning: 'warning' };
+          AlertSystem.addTickerItem(
+            `${anomaly.severity === 'critical' ? '🔴' : anomaly.severity === 'alert' ? '🟠' : '🟡'} ${anomaly.severity.toUpperCase()}: ${anomaly.title}`,
+            severityMap[anomaly.severity]
+          );
+
+          if (anomaly.severity === 'critical') {
+            AlertSystem.addAlert(anomaly);
+          }
+        }
+
+        // Update records periodically
+        if (tickCount % 5 === 0) {
+          const broken = 7 + Math.floor(tickCount / 5);
+          recordsEl.textContent = broken;
+          recordsEl.style.animation = 'none';
+          recordsEl.offsetHeight; // reflow
+          recordsEl.style.animation = 'count-down 0.5s ease-in-out';
+        }
+      }
+
+      // --- Initialize ---
+      function init() {
+        // Clock
+        function tickClock() {
+          const el = document.getElementById('current-time');
+          if (el) {
+            el.textContent = new Date().toLocaleString('en-US', {
+              weekday: 'short', month: 'short', day: 'numeric',
+              hour: '2-digit', minute: '2-digit', second: '2-digit'
+            });
+          }
+        }
+        tickClock();
+        setInterval(tickClock, 1000);
+
+        // Initial gauge
+        Charts.GaugeChart(document.getElementById('gauge-canvas'), score);
+
+        // Initial heatmap
+        renderHeatMap();
+
+        // Initial trend
+        renderTrendChart('aqi');
+
+        // Chart tab switching
+        document.querySelectorAll('#chart-tabs .chart-tab').forEach(tab => {
+          tab.addEventListener('click', () => {
+            document.querySelectorAll('#chart-tabs .chart-tab').forEach(t => t.classList.remove('active'));
+            tab.classList.add('active');
+            currentMetric = tab.dataset.metric;
+            renderTrendChart(currentMetric);
+          });
+        });
+
+        // Initial anomaly feed (with staggered timestamps)
+        const timeAgoLabels = ['12m ago', '47m ago', '2h ago', '3h ago', '5h ago', '8h ago', '14h ago'];
+        const initialAnomalies = mockAnomalies.slice(0, 7);
+        initialAnomalies.forEach((a, i) => {
+          addAnomalyToFeed({ ...a, timeAgo: timeAgoLabels[i] || `${i + 1}h ago` }, false);
+        });
+
+        // Stagger correlation reveals
+        document.querySelectorAll('.correlation-card').forEach((card, i) => {
+          setTimeout(() => card.classList.add('revealed'), 800 + i * 250);
+        });
+
+        // Region map click
+        const mapCanvas = document.getElementById('region-map');
+        if (mapCanvas) {
+          mapCanvas.addEventListener('click', (e) => {
+            const rect = mapCanvas.getBoundingClientRect();
+            const x = (e.clientX - rect.left) / rect.width;
+            const y = (e.clientY - rect.top) / rect.height;
+
+            // Find closest region
+            const regionPaths = [
+              { name: 'N.Am', cx: 0.17, cy: 0.30 },
+              { name: 'S.Am', cx: 0.24, cy: 0.65 },
+              { name: 'Europe', cx: 0.50, cy: 0.26 },
+              { name: 'Africa', cx: 0.48, cy: 0.56 },
+              { name: 'Asia', cx: 0.70, cy: 0.28 },
+              { name: 'S.Asia', cx: 0.67, cy: 0.49 },
+              { name: 'Oceania', cx: 0.85, cy: 0.66 },
+              { name: 'Arctic', cx: 0.50, cy: 0.08 },
+              { name: 'Antarc', cx: 0.50, cy: 0.93 },
+            ];
+
+            let closest = regionPaths[0];
+            let minDist = Infinity;
+            regionPaths.forEach(r => {
+              const dist = Math.hypot(x - r.cx, y - r.cy);
+              if (dist < minDist) { minDist = dist; closest = r; }
+            });
+
+            if (minDist < 0.15) {
+              const score = regionScores[closest.name] || 50;
+              const panel = document.getElementById('region-panel');
+              document.getElementById('region-name').textContent = closest.name;
+              document.getElementById('region-score').textContent = Math.round(score);
+              document.getElementById('region-score').style.color = scoreColor(score);
+              document.getElementById('region-air').textContent = Math.round(score + (Math.random() - 0.5) * 15);
+              document.getElementById('region-climate').textContent = Math.round(score + (Math.random() - 0.5) * 10);
+              document.getElementById('region-water').textContent = Math.round(score + (Math.random() - 0.5) * 12);
+              panel.classList.add('active');
+            }
+          });
+        }
+
+        // Last update
+        lastUpdateEl.textContent = new Date().toLocaleString('en-US', {
+          month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit'
+        });
+
+        // Start simulation — update every 8 seconds
+        setInterval(simulate, 8000);
+      }
+
+      // Start
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>

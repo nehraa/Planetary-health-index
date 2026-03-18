@@ -1,0 +1,25 @@
+# Binaries
+planetary-health
+server
+ingester
+*.exe
+
+# Go
+vendor/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment
+.env
+
+# Python
+__pycache__/
+*.pyc
