@@ -1,0 +1,32 @@
+{
+  "title": "Planetary Health Index - Environmental Data",
+  "id": "abhinavnehra/planetary-health-data",
+  "subtitle": "Environmental data for ML prediction models",
+  "description": "Air quality, climate, fire, and CO2 data from OpenAQ, Open-Meteo, NASA FIRMS, and NOAA Mauna Loa.",
+  "keywords": [
+    "climate",
+    "environment",
+    "air-quality",
+    "pollution",
+    "time-series"
+  ],
+  "licenses": [
+    {
+      "name": "CC0-1.0"
+    }
+  ],
+  "resources": [
+    {
+      "path": "dataset-card.md",
+      "description": "dataset-card.md"
+    },
+    {
+      "path": "mauna_loa_co2.csv",
+      "description": "mauna_loa_co2.csv"
+    },
+    {
+      "path": "openmeteo_weather.csv",
+      "description": "openmeteo_weather.csv"
+    }
+  ]
+}

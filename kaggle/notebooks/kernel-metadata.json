@@ -1,14 +1,13 @@
 {
-  "id": "planetary-health-index/planetary-health-tpu",
-  "title": "Planetary Health Index — TPU Training",
+  "id": "abhinavnehra/planetary-health-index-tpu-training",
+  "title": "Planetary Health Index - TPU Training",
   "code_file": "planetary_health_tpu.ipynb",
   "language": "python",
   "kernel_type": "notebook",
   "is_private": false,
   "enable_gpu": false,
-  "enable_tpu": true,
   "enable_internet": true,
-  "dataset_sources": ["planetary-health-index/environmental-data"],
+  "dataset_sources": ["abhinavnehra/planetary-health-data"],
   "competition_sources": [],
   "kernel_sources": []
 }
