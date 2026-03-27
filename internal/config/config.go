@@ -3,13 +3,19 @@ package config
 import (
 	"fmt"
 	"os"
+	"strings"
 )
 
 type Config struct {
-	Port          int
-	Database      DatabaseConfig
-	Ingestion     IngestionConfig
-	CORSHosts     []string
+	Port                int
+	Database            DatabaseConfig
+	Ingestion           IngestionConfig
+	CORSHosts           []string
+	MLServiceURL        string
+	MLServiceToken      string
+	RepoRoot            string
+	AllowFallbackTrends bool
+	IngestAPIKey        string
 }
 
 type DatabaseConfig struct {
@@ -33,7 +39,7 @@ func Load() *Config {
 			Host:     getEnv("DB_HOST", "localhost"),
 			Port:     getEnvInt("DB_PORT", 5433),
 			User:     getEnv("DB_USER", "mano"),
-			Password: getEnv("DB_PASSWORD", "mano_gateway_2026"),
+			Password: getEnv("DB_PASSWORD", ""),
 			DBName:   getEnv("DB_NAME", "planetary_health"),
 		},
 		Ingestion: IngestionConfig{
@@ -41,7 +47,12 @@ func Load() *Config {
 			TemperatureDays: getEnvInt("TEMP_DAYS", 30),
 			FireDays:        getEnvInt("FIRE_DAYS", 1),
 		},
-		CORSHosts: []string{"*"},
+		CORSHosts:           getEnvList("CORS_ORIGINS", []string{"http://localhost:8080"}),
+		MLServiceURL:        getEnv("ML_SERVICE_URL", "http://localhost:9091"),
+		MLServiceToken:      getEnv("ML_SERVICE_TOKEN", ""),
+		RepoRoot:            getEnv("REPO_ROOT", "."),
+		AllowFallbackTrends: getEnvBool("ALLOW_FALLBACK_TRENDS", false),
+		IngestAPIKey:        getEnv("INGEST_API_KEY", ""),
 	}
 }
 
@@ -65,4 +76,38 @@ func getEnvInt(key string, fallback int) int {
 		}
 	}
 	return fallback
+}
+
+func getEnvBool(key string, fallback bool) bool {
+	if v := os.Getenv(key); v != "" {
+		switch v {
+		case "1", "true", "TRUE", "yes", "YES", "on", "ON":
+			return true
+		case "0", "false", "FALSE", "no", "NO", "off", "OFF":
+			return false
+		}
+	}
+	return fallback
+}
+
+func getEnvList(key string, fallback []string) []string {
+	value := strings.TrimSpace(os.Getenv(key))
+	if value == "" {
+		return append([]string(nil), fallback...)
+	}
+	if value == "*" {
+		return []string{"*"}
+	}
+	parts := strings.Split(value, ",")
+	items := make([]string, 0, len(parts))
+	for _, part := range parts {
+		trimmed := strings.TrimSpace(part)
+		if trimmed != "" {
+			items = append(items, trimmed)
+		}
+	}
+	if len(items) == 0 {
+		return append([]string(nil), fallback...)
+	}
+	return items
 }

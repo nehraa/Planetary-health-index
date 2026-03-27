@@ -17,49 +17,94 @@ const App = (() => {
   let wsRetryCount = 0;
   let wsRetryTimer = null;
   let refreshTimer = null;
+  let regionState = [];
 
   // --- API Client ---
 
   async function apiGet(path, params = {}) {
-    const url = new URL(path, API_BASE);
+    const base = API_BASE.endsWith('/') ? API_BASE : `${API_BASE}/`;
+    const cleanPath = String(path || '').replace(/^\/+/, '');
+    const url = new URL(cleanPath, base);
     Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
     const res = await fetch(url.toString());
     if (!res.ok) throw new Error(`API ${res.status}: ${res.statusText}`);
     return res.json();
   }
 
+  function unwrapApiData(payload) {
+    if (!payload || typeof payload !== 'object') return payload;
+    if (payload.status && payload.status !== 'ok') {
+      throw new Error(payload.error || 'API request failed');
+    }
+    return Object.prototype.hasOwnProperty.call(payload, 'data') ? payload.data : payload;
+  }
+
   /** GET /api/v1/score */
   async function fetchHealthScore() {
-    return apiGet('/score');
+    const payload = unwrapApiData(await apiGet('/score'));
+    if (!payload) return null;
+
+    return {
+      score: payload.overall,
+      trend: normalizeScoreTrend(payload.trend),
+      sub_scores: {
+        air: payload.air,
+        climate: payload.climate,
+        fire: payload.fire,
+        ice: payload.ice,
+        ocean: payload.ocean
+      },
+      domains: payload.domains || {},
+      provenance: payload.provenance || null,
+      timestamp: payload.timestamp
+    };
   }
 
   /** GET /api/v1/anomalies */
   async function fetchAnomalies(opts = {}) {
-    return apiGet('/anomalies', {
-      severity: opts.severity || 'critical,alert',
+    const payload = unwrapApiData(await apiGet('/anomalies', {
+      severity: opts.severity || '',
       hours: opts.hours || 24,
       limit: opts.limit || 20
-    });
+    }));
+
+    return {
+      items: Array.isArray(payload) ? payload.map(a => ({
+        severity: a.severity || 'warning',
+        title: a.message || `${prettyMetric(a.metric)} anomaly`,
+        region: a.region || 'Global',
+        z_score: a.z_score || 0,
+        timestamp: a.detected_at || a.timestamp || new Date().toISOString()
+      })) : []
+    };
   }
 
   /** GET /api/v1/trends?metric=X&days=30 */
   async function fetchTrends(metric, days = 30) {
-    return apiGet('/trends', { metric, days });
+    return unwrapApiData(await apiGet('/trends', { metric, days }));
   }
 
   /** GET /api/v1/regions */
   async function fetchRegions() {
-    return apiGet('/regions');
+    const payload = unwrapApiData(await apiGet('/regions'));
+    return { regions: Array.isArray(payload) ? payload : [] };
   }
 
   /** GET /api/v1/correlations?period=30d */
   async function fetchCorrelations(period = '30d') {
-    return apiGet('/correlations', { period });
+    const payload = unwrapApiData(await apiGet('/correlations', { period }));
+    return {
+      items: Array.isArray(payload) ? payload.slice(0, 4).map(item => ({
+        icon: correlationIcon(item),
+        text: item.insight || `${prettyMetric(item.metric1)} and ${prettyMetric(item.metric2)} moved together at ${Number(item.coefficient || 0).toFixed(2)} correlation.`,
+        source: item.period ? `Window: ${item.period}` : (item.region || 'Global')
+      })) : []
+    };
   }
 
   /** GET /api/v1/records */
   async function fetchRecords() {
-    return apiGet('/records');
+    return unwrapApiData(await apiGet('/records'));
   }
 
   // --- WebSocket ---
@@ -141,6 +186,7 @@ const App = (() => {
   }
 
   function updateScore(data) {
+    if (!data) return;
     const score = data.score;
     const trend = data.trend; // { direction: 'down'|'up'|'stable', change: -2.3 }
 
@@ -174,20 +220,27 @@ const App = (() => {
     if (trend) {
       const trendEl = document.getElementById('score-trend');
       if (trendEl) {
-        const arrow = trend.direction === 'down' ? '↓' : trend.direction === 'up' ? '↑' : '→';
-        const sign = trend.change > 0 ? '+' : '';
-        trendEl.textContent = `${arrow} ${sign}${trend.change}%`;
+        if (trend.text) {
+          trendEl.textContent = trend.text;
+        } else {
+          const arrow = trend.direction === 'down' ? '↓' : trend.direction === 'up' ? '↑' : '→';
+          const sign = trend.change > 0 ? '+' : '';
+          trendEl.textContent = `${arrow} ${sign}${trend.change}%`;
+        }
         trendEl.className = 'score-trend trend-' + trend.direction;
       }
     }
 
     // Update sub-scores
-    if (data.sub_scores) {
+    if (data.domains && Object.keys(data.domains).length) {
+      updateSubScores(data.domains);
+    } else if (data.sub_scores) {
       updateSubScores(data.sub_scores);
     }
 
     // Update timestamp
     updateTimestamp(data.timestamp || new Date().toISOString());
+    updateScoreProvenance(data.provenance);
   }
 
   function getScoreClass(score) {
@@ -201,21 +254,91 @@ const App = (() => {
     const container = document.getElementById('sub-scores');
     if (!container) return;
 
-    Object.entries(subs).forEach(([key, val]) => {
+    const metricOrder = ['air', 'climate', 'fire', 'ice', 'ocean'];
+    metricOrder.forEach((key) => {
       const row = container.querySelector(`[data-metric="${key}"]`);
       if (!row) return;
 
       const bar = row.querySelector('.sub-score-bar');
       const valEl = row.querySelector('.sub-score-val');
+      const metaEl = row.querySelector('.sub-score-meta');
+      const raw = subs ? subs[key] : null;
+      const domain = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : { score: raw };
+      const numeric = Number(domain.score);
+      if (!Number.isFinite(numeric)) {
+        if (bar) {
+          bar.style.width = '0%';
+          bar.style.background = 'rgba(255,255,255,0.16)';
+        }
+        if (valEl) {
+          valEl.textContent = '—';
+          valEl.style.color = 'rgba(255,255,255,0.6)';
+        }
+        if (metaEl) {
+          metaEl.textContent = 'No evidence returned';
+        }
+        return;
+      }
       if (bar) {
-        bar.style.width = `${val}%`;
-        bar.style.background = Charts.scoreColor(val);
+        bar.style.width = `${numeric}%`;
+        bar.style.background = Charts.scoreColor(numeric);
       }
       if (valEl) {
-        valEl.textContent = Math.round(val);
-        valEl.style.color = Charts.scoreColor(val);
+        valEl.textContent = Math.round(numeric);
+        valEl.style.color = Charts.scoreColor(numeric);
+      }
+      if (metaEl) {
+        metaEl.textContent = describeDomain(domain);
       }
     });
+  }
+
+  function setScoreUnavailable(message = 'Unavailable') {
+    const scoreEl = document.getElementById('health-score');
+    if (scoreEl) {
+      scoreEl.textContent = '—';
+      scoreEl.className = 'score-value';
+    }
+
+    const gaugeVal = document.getElementById('gauge-center-value');
+    if (gaugeVal) {
+      gaugeVal.textContent = '—';
+      gaugeVal.style.color = 'rgba(255,255,255,0.65)';
+    }
+
+    const trendEl = document.getElementById('score-trend');
+    if (trendEl) {
+      trendEl.textContent = message;
+      trendEl.className = 'score-trend trend-stable';
+    }
+
+    updateSubScores({
+      air: null,
+      climate: null,
+      fire: null,
+      ice: null,
+      ocean: null
+    });
+    updateScoreProvenance(null);
+  }
+
+  function updateScoreProvenance(provenance) {
+    const el = document.getElementById('score-provenance');
+    if (!el) return;
+
+    if (!provenance) {
+      el.textContent = 'Methodology and lineage unavailable for the current score payload.';
+      return;
+    }
+
+    const parts = [];
+    if (provenance.methodology) parts.push(prettyMethodology(provenance.methodology));
+    if (Array.isArray(provenance.data_sources) && provenance.data_sources.length) {
+      parts.push(`sources: ${provenance.data_sources.join(', ')}`);
+    }
+    if (provenance.artifact_id) parts.push(`artifact: ${provenance.artifact_id}`);
+    if (provenance.fallback_used) parts.push('fallback path');
+    el.textContent = parts.join(' · ') || 'Methodology and lineage unavailable for the current score payload.';
   }
 
   function updateTimestamp(isoStr) {
@@ -248,6 +371,24 @@ const App = (() => {
     AlertSystem.addAlert(anomaly);
   }
 
+  function renderAnomalyFeed(items) {
+    const feed = document.getElementById('anomaly-feed');
+    if (!feed) return;
+
+    feed.innerHTML = '';
+    if (!Array.isArray(items) || !items.length) {
+      feed.innerHTML = `<div class="status-empty">No live anomalies returned by the backend.</div>`;
+      AlertSystem.setTickerItems([]);
+      return;
+    }
+
+    items.forEach((item) => feed.appendChild(createAnomalyElement(item)));
+    AlertSystem.setTickerItems(items.slice(0, 6).map((item) => ({
+      text: `${severityPrefix(item.severity)} ${escapeHtml(item.title)}`,
+      severity: item.severity
+    })));
+  }
+
   function createAnomalyElement(a) {
     const div = document.createElement('div');
     div.className = `anomaly-item severity-${a.severity}`;
@@ -276,6 +417,7 @@ const App = (() => {
       renderChart(data);
     } catch (e) {
       console.warn(`[PHI] Failed to load ${metric} trends:`, e);
+      renderChartUnavailable(`No live ${prettyMetric(metric)} trend data available.`);
     }
   }
 
@@ -283,15 +425,40 @@ const App = (() => {
     const canvas = document.getElementById('trend-chart');
     if (!canvas) return;
 
-    const datasets = [{
-      label: 'Current',
-      values: data.current || [],
-      color: '#ff4444'
-    }];
+    const history = Array.isArray(data.history) ? data.history : (data.current || []);
+    const labels = Array.isArray(data.labels) && data.labels.length
+      ? data.labels
+      : generateDayLabels(Math.max(history.length, 30));
+    const forecast = Array.isArray(data.forecast) ? data.forecast : [];
+    const datasets = [];
 
-    if (data.comparison) {
+    if (!history.length && !forecast.length) {
+      renderChartUnavailable(data.message || `No live ${prettyMetric(data.metric)} trend data available.`);
+      return;
+    }
+
+    if (history.length) {
       datasets.push({
-        label: 'Last Year',
+        label: 'Observed',
+        values: history,
+        color: '#8ad8ff',
+        noFill: true,
+        startIndex: 0
+      });
+    }
+
+    if (forecast.length > 1) {
+      datasets.push({
+        label: data.model_type && data.model_type.startsWith('neural') ? 'Neural Forecast' : 'Forecast',
+        values: forecast,
+        color: '#ff744f',
+        noFill: true,
+        startIndex: Number.isFinite(data.forecast_start_index) ? data.forecast_start_index : Math.max(history.length - 1, 0),
+        showPoints: false
+      });
+    } else if (data.comparison) {
+      datasets.push({
+        label: 'Comparison',
         values: data.comparison,
         color: 'rgba(255,255,255,0.25)',
         dashed: true
@@ -299,11 +466,31 @@ const App = (() => {
     }
 
     Charts.LineChart(canvas, {
-      labels: data.labels || generateDayLabels(30),
+      labels,
       datasets
     }, {
       formatY: data.formatY
     });
+
+    updateTrendLegend(data, history, forecast);
+  }
+
+  function renderChartUnavailable(message) {
+    const canvas = document.getElementById('trend-chart');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '14px "Space Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(message, rect.width / 2, rect.height / 2);
+    updateTrendLegend({ message }, [], []);
   }
 
   // --- Region Map ---
@@ -312,11 +499,17 @@ const App = (() => {
     try {
       const data = await fetchRegions();
       const canvas = document.getElementById('region-map');
-      if (canvas && data.regions) {
-        Charts.HeatMap(canvas, data.regions);
+      regionState = Array.isArray(data.regions) ? data.regions : [];
+      if (canvas && regionState.length && regionState[0].path) {
+        Charts.HeatMap(canvas, regionState);
+      } else {
+        regionState = [];
+        renderEmptyMap();
       }
     } catch (e) {
       console.warn('[PHI] Failed to load regions:', e);
+      regionState = [];
+      renderEmptyMap();
     }
   }
 
@@ -325,20 +518,18 @@ const App = (() => {
   async function loadDashboard() {
     try {
       const score = await fetchHealthScore();
-      updateScore(score);
+      if (score) updateScore(score);
     } catch (e) {
       console.warn('[PHI] Failed to load score:', e);
+      setScoreUnavailable('Live score unavailable');
     }
 
     try {
       const anomalies = await fetchAnomalies();
-      const feed = document.getElementById('anomaly-feed');
-      if (feed && anomalies.items) {
-        feed.innerHTML = '';
-        anomalies.items.forEach(a => feed.appendChild(createAnomalyElement(a)));
-      }
+      renderAnomalyFeed(anomalies.items);
     } catch (e) {
       console.warn('[PHI] Failed to load anomalies:', e);
+      renderAnomalyFeed([]);
     }
 
     loadChart(currentMetric);
@@ -349,6 +540,7 @@ const App = (() => {
       renderCorrelations(correlations.items || []);
     } catch (e) {
       console.warn('[PHI] Failed to load correlations:', e);
+      renderCorrelations([]);
     }
 
     try {
@@ -356,6 +548,7 @@ const App = (() => {
       renderRecords(records);
     } catch (e) {
       console.warn('[PHI] Failed to load records:', e);
+      renderRecords(null);
     }
   }
 
@@ -363,6 +556,11 @@ const App = (() => {
     const container = document.getElementById('correlation-grid');
     if (!container) return;
     container.innerHTML = '';
+
+    if (!Array.isArray(items) || !items.length) {
+      container.innerHTML = `<div class="status-empty">No observed correlation insights available from the current backend sources.</div>`;
+      return;
+    }
 
     items.forEach((item, i) => {
       const card = document.createElement('div');
@@ -380,25 +578,25 @@ const App = (() => {
   }
 
   function renderRecords(data) {
-    if (!data) return;
-
     const brokenEl = document.getElementById('records-broken');
-    if (brokenEl && data.broken_today !== undefined) {
-      brokenEl.textContent = data.broken_today;
+    if (brokenEl) {
+      brokenEl.textContent = data && data.broken_today !== undefined ? data.broken_today : '—';
     }
 
     const worstEl = document.getElementById('records-worst');
-    if (worstEl && data.worst) {
-      worstEl.innerHTML = data.worst.map(r =>
+    if (worstEl) {
+      const worst = data && Array.isArray(data.worst) ? data.worst : [];
+      worstEl.innerHTML = worst.length ? worst.map(r =>
         `<div class="record-detail">${escapeHtml(r.text)}</div>`
-      ).join('');
+      ).join('') : `<div class="status-empty">No current record highlights available.</div>`;
     }
 
     const firstEl = document.getElementById('records-first');
-    if (firstEl && data.firsts) {
-      firstEl.innerHTML = data.firsts.map(r =>
+    if (firstEl) {
+      const firsts = data && Array.isArray(data.firsts) ? data.firsts : [];
+      firstEl.innerHTML = firsts.length ? firsts.map(r =>
         `<div class="record-detail">${escapeHtml(r.text)}</div>`
-      ).join('');
+      ).join('') : `<div class="status-empty">No new category highlights available.</div>`;
     }
   }
 
@@ -432,6 +630,122 @@ const App = (() => {
     const div = document.createElement('div');
     div.textContent = str;
     return div.innerHTML;
+  }
+
+  function normalizeScoreTrend(trend) {
+    switch ((trend || '').toLowerCase()) {
+      case 'critical':
+        return { direction: 'down', text: '↓ Critical' };
+      case 'declining':
+        return { direction: 'down', text: '↓ Declining' };
+      case 'improving':
+        return { direction: 'up', text: '↑ Improving' };
+      default:
+        return { direction: 'stable', text: '→ Stable' };
+    }
+  }
+
+  function prettyMetric(metric) {
+    if (!metric) return 'Metric';
+    return String(metric)
+      .replace(/_/g, ' ')
+      .replace(/\bco2\b/i, 'CO2')
+      .replace(/\baqi\b/i, 'AQI')
+      .replace(/\bpm25\b/i, 'PM2.5')
+      .replace(/\bpm10\b/i, 'PM10')
+      .replace(/\b\w/g, m => m.toUpperCase());
+  }
+
+  function prettyMethodology(value) {
+    return String(value || '')
+      .replace(/_/g, ' ')
+      .replace(/\b\w/g, m => m.toUpperCase());
+  }
+
+  function describeDomain(domain) {
+    const parts = [];
+    if (domain.status) parts.push(domain.status);
+    if (domain.source) parts.push(domain.source);
+    if (domain.coverage) parts.push(domain.coverage);
+    if (Number.isFinite(Number(domain.confidence)) && Number(domain.confidence) > 0) {
+      const conf = Number(domain.confidence);
+      parts.push(`confidence ${conf <= 1 ? Math.round(conf * 100) : Math.round(conf)}%`);
+    }
+    if (domain.updated_at) {
+      parts.push(`updated ${formatTime(domain.updated_at)}`);
+    }
+    if (domain.notes) {
+      parts.push(domain.notes);
+    }
+    return parts.join(' · ') || 'Evidence details unavailable';
+  }
+
+  function correlationIcon(item) {
+    const text = `${item.metric1 || ''} ${item.metric2 || ''}`.toLowerCase();
+    if (text.includes('pm') || text.includes('aqi') || text.includes('air')) return '🏥';
+    if (text.includes('fire')) return '🔥';
+    if (text.includes('ice') || text.includes('sea')) return '🧊';
+    if (text.includes('co2') || text.includes('temperature')) return '🌡';
+    return '🔗';
+  }
+
+  function updateTrendLegend(data, history, forecast) {
+    const legend = document.querySelector('.chart-legend');
+    if (!legend) return;
+
+    const items = [];
+    if (history.length) {
+      items.push(`
+        <div class="chart-legend-item">
+          <div class="chart-legend-line" style="background:#8ad8ff"></div>
+          Observed History
+        </div>
+      `);
+    }
+    if (forecast.length > 1) {
+      items.push(`
+        <div class="chart-legend-item">
+          <div class="chart-legend-line" style="background:#ff744f"></div>
+          ${escapeHtml(data.model_type && data.model_type.startsWith('neural') ? 'Neural Forecast' : 'Forecast')}
+        </div>
+      `);
+    } else if (data.comparison) {
+      items.push(`
+        <div class="chart-legend-item">
+          <div class="chart-legend-line dashed" style="color:rgba(255,255,255,0.25)"></div>
+          Comparison
+        </div>
+      `);
+    }
+
+    if (data.model_type || data.history_source) {
+      items.push(`
+        <div class="chart-legend-item">
+          <div class="chart-legend-line" style="background:rgba(255,255,255,0.25)"></div>
+          ${escapeHtml(`${prettyMetric(data.display_metric || data.metric)} · ${data.model_type || 'history only'} · ${data.history_source || 'unknown source'}`)}
+        </div>
+      `);
+    }
+
+    if (data.source_family || data.artifact_id || data.fallback_used) {
+      const extra = [];
+      if (data.source_family) extra.push(`family ${data.source_family}`);
+      if (data.artifact_id) extra.push(`artifact ${data.artifact_id}`);
+      if (data.fallback_used) extra.push('fallback');
+      items.push(`
+        <div class="chart-legend-item">
+          <div class="chart-legend-line" style="background:rgba(255,116,79,0.35)"></div>
+          ${escapeHtml(extra.join(' · '))}
+        </div>
+      `);
+    }
+
+    if (!items.length) {
+      legend.innerHTML = `<div class="status-empty">${escapeHtml(data.message || 'Trend legend unavailable until data loads.')}</div>`;
+      return;
+    }
+
+    legend.innerHTML = items.join('');
   }
 
   // --- Clock ---
@@ -473,9 +787,10 @@ const App = (() => {
       const x = (e.clientX - rect.left) / rect.width;
       const y = (e.clientY - rect.top) / rect.height;
 
-      // Simple hit detection (would need real polygon data)
-      // For now, show a demo panel
-      showRegionPanel({ name: 'Selected Region', score: 42, air: 38, climate: 45, water: 50 });
+      const hit = regionState.find((region) => pointInPolygon([x, y], region.path));
+      if (hit) {
+        showRegionPanel(hit);
+      }
     });
   }
 
@@ -493,6 +808,48 @@ const App = (() => {
     panel.classList.add('active');
   }
 
+  function renderEmptyMap() {
+    const canvas = document.getElementById('region-map');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = rect.width * dpr;
+    canvas.height = rect.height * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, rect.width, rect.height);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.font = '14px "Space Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('No live regional map data available.', rect.width / 2, rect.height / 2);
+  }
+
+  function pointInPolygon(point, polygon) {
+    if (!Array.isArray(polygon) || polygon.length < 3) return false;
+    let inside = false;
+    const [x, y] = point;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const xi = polygon[i][0], yi = polygon[i][1];
+      const xj = polygon[j][0], yj = polygon[j][1];
+      const intersect = ((yi > y) !== (yj > y)) &&
+        (x < ((xj - xi) * (y - yi)) / ((yj - yi) || Number.EPSILON) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  function severityPrefix(severity) {
+    switch (severity) {
+      case 'critical':
+        return '🔴 CRITICAL:';
+      case 'alert':
+        return '🟠 ALERT:';
+      default:
+        return '🟡 WARNING:';
+    }
+  }
+
   // --- Public Init ---
 
   function init() {
@@ -508,17 +865,6 @@ const App = (() => {
 
     // Auto-refresh
     refreshTimer = setInterval(loadDashboard, REFRESH_INTERVAL);
-
-    // Clock display
-    setInterval(() => {
-      const el = document.getElementById('current-time');
-      if (el) {
-        el.textContent = new Date().toLocaleString('en-US', {
-          weekday: 'short', month: 'short', day: 'numeric',
-          hour: '2-digit', minute: '2-digit', second: '2-digit'
-        });
-      }
-    }, 1000);
   }
 
   return { init, loadDashboard, loadChart, fetchHealthScore, fetchAnomalies, fetchTrends, fetchRegions, fetchCorrelations, connectWebSocket };

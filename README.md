@@ -1,6 +1,6 @@
 # Planetary Health Index
 
-A real-time environmental doomsday tracker. Fetches data from free public APIs, detects anomalies, finds correlations, and predicts trends. Dark dramatic dashboard showing Earth's health declining.
+A provenance-aware planetary monitoring stack. Fetches data from public APIs, detects anomalies, finds correlations, predicts trends, and surfaces score confidence and source lineage in the dashboard.
 
 ## Architecture
 
@@ -36,14 +36,14 @@ migrations/
 ### 1. Create Database
 
 ```bash
-PGPASSWORD=mano_gateway_2026 psql -h localhost -p 5433 -U mano \
+PGPASSWORD=${DB_PASSWORD} psql -h localhost -p 5433 -U mano \
   -c "CREATE DATABASE planetary_health;"
 ```
 
 ### 2. Run Migrations
 
 ```bash
-PGPASSWORD=mano_gateway_2026 psql -h localhost -p 5433 -U mano -d planetary_health \
+PGPASSWORD=${DB_PASSWORD} psql -h localhost -p 5433 -U mano -d planetary_health \
   -f migrations/001_initial.sql
 ```
 
@@ -78,6 +78,8 @@ go run cmd/server/main.go
 
 ```bash
 curl http://localhost:9090/api/v1/health
+curl http://localhost:9090/api/v1/livez
+curl http://localhost:9090/api/v1/readyz
 curl http://localhost:9090/api/v1/score
 curl http://localhost:9090/api/v1/readings?hours=24
 curl http://localhost:9090/api/v1/anomalies?severity=critical
@@ -91,6 +93,7 @@ curl http://localhost:9090/api/v1/regions
 ```bash
 curl -X POST http://localhost:9090/api/v1/ingest
 curl -X POST http://localhost:9090/api/v1/ingest \
+  -H "X-PHI-Ingest-Key: $INGEST_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"source":"openaq"}'
 ```
@@ -99,7 +102,9 @@ curl -X POST http://localhost:9090/api/v1/ingest \
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/health` | Server health status |
+| GET | `/api/v1/health` | Dependency-aware readiness status |
+| GET | `/api/v1/livez` | Process liveness |
+| GET | `/api/v1/readyz` | Dependency-aware readiness |
 | GET | `/api/v1/score` | Current Planetary Health Score |
 | GET | `/api/v1/readings?source=X&metric=Y&region=Z&hours=24` | Environmental readings |
 | GET | `/api/v1/anomalies?severity=critical&hours=24` | Detected anomalies |
@@ -108,7 +113,7 @@ curl -X POST http://localhost:9090/api/v1/ingest \
 | GET | `/api/v1/regions` | List all regions |
 | GET | `/api/v1/regions/{region}/score` | Regional health score |
 | WS | `/ws/live` | WebSocket live updates |
-| POST | `/api/v1/ingest` | Trigger manual ingestion |
+| POST | `/api/v1/ingest` | Trigger manual ingestion (`X-PHI-Ingest-Key` when configured) |
 
 ## Anomaly Detection
 
@@ -142,8 +147,11 @@ Environment variables:
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5433` | PostgreSQL port |
 | `DB_USER` | `mano` | PostgreSQL user |
-| `DB_PASSWORD` | `mano_gateway_2026` | PostgreSQL password |
+| `DB_PASSWORD` | *(required)* | PostgreSQL password |
 | `DB_NAME` | `planetary_health` | Database name |
+| `CORS_ORIGINS` | `http://localhost:8080` | Allowed browser origins |
+| `INGEST_API_KEY` | unset | Protects manual ingestion when set |
+| `ML_SERVICE_TOKEN` | unset | Shared token for API → ML service calls |
 
 ## Cron Setup
 
@@ -155,3 +163,25 @@ Run ingestion every 6 hours:
 ## Logging
 
 All logging uses `slog` (structured JSON logging). No `fmt.Print` or `log.Print` anywhere.
+
+## Score Provenance
+
+`GET /api/v1/score` now returns:
+
+- top-level numeric scores for compatibility
+- `domains` metadata with `status`, `source`, `coverage`, `confidence`, and `updated_at`
+- `provenance` metadata showing the score methodology, data sources, and whether a fallback path was used
+
+## Kaggle Training Notebooks
+
+The Kaggle notebook metadata lives in `kaggle/notebooks/kernel-metadata.json` and the main training notebook is at `kaggle/notebooks/planetary_health_gpu.ipynb`.
+
+For automated Kaggle uploads, GPU acceleration is enabled in `kernel-metadata.json`:
+
+```json
+"enable_gpu": true,
+"enable_tpu": false,
+"enable_internet": true
+```
+
+The notebook metadata controls the compute environment. For GPU training, ensure `enable_gpu: true` is set. For TPU training, set `enable_tpu: true` instead.

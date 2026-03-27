@@ -31,19 +31,35 @@ from tensorflow.keras import layers, Model, callbacks
 # TPU Setup
 # ============================================================
 
-def setup_tpu():
+def setup_tpu(require_tpu=True):
     """Initialize TPU strategy for Kaggle."""
-    try:
-        tpu = tf.distribute.cluster_resolver.TPUClusterResolver()
-        tf.config.experimental_connect_to_cluster(tpu)
-        tf.tpu.experimental.initialize_tpu_system(tpu)
-        strategy = tf.distribute.TPUStrategy(tpu)
-        print(f"✅ TPU initialized: {tpu.cluster_spec().as_dict()}")
-        print(f"   Replicas: {strategy.num_replicas_in_sync}")
-        return strategy
-    except ValueError:
-        print("⚠️ No TPU found, using CPU/GPU")
-        return tf.distribute.get_strategy()
+    attempts = [("local", "local TPU VM"), ("", "empty-name Cloud TPU")]
+    errors = []
+
+    for tpu_name, label in attempts:
+        try:
+            resolver = tf.distribute.cluster_resolver.TPUClusterResolver(tpu=tpu_name)
+            tf.config.experimental_connect_to_cluster(resolver)
+            tf.tpu.experimental.initialize_tpu_system(resolver)
+            strategy = tf.distribute.TPUStrategy(resolver)
+            print(f"✅ TPU initialized via {label}")
+            print(f"   Cluster: {resolver.cluster_spec().as_dict()}")
+            print(f"   Replicas: {strategy.num_replicas_in_sync}")
+            print(f"   Devices: {tf.config.list_logical_devices('TPU')}")
+            return strategy
+        except Exception as exc:
+            errors.append(f"{label}: {type(exc).__name__}: {exc}")
+
+    print("❌ TPU init failed")
+    for msg in errors:
+        print(f"   - {msg}")
+    if require_tpu:
+        raise RuntimeError(
+            "TPU runtime is enabled, but TensorFlow did not attach. "
+            "Tried TPUClusterResolver(tpu='local') and TPUClusterResolver(tpu='')."
+        )
+    print("⚠️ No TPU found, using CPU/GPU")
+    return tf.distribute.get_strategy()
 
 
 # ============================================================
@@ -338,16 +354,44 @@ def export_for_kaggle(model, export_path='model_export'):
     # Save as SavedModel for TFLite conversion
     model.save(os.path.join(export_path, 'saved_model'))
     
-    # Convert to TFLite for edge deployment
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    tflite_model = converter.convert()
-    with open(os.path.join(export_path, 'model.tflite'), 'wb') as f:
-        f.write(tflite_model)
+    # Convert to TFLite for edge deployment. GPU/TPU-trained recurrent models
+    # can lower to CuDNN ops that plain TFLite cannot represent.
+    tflite_model = None
+    conversion_errors = []
+
+    try:
+        converter = tf.lite.TFLiteConverter.from_keras_model(model)
+        tflite_model = converter.convert()
+    except Exception as exc:
+        conversion_errors.append(f"native: {type(exc).__name__}: {exc}")
+        print("⚠️ Native TFLite conversion failed; retrying with Select TF ops...")
+        try:
+            converter = tf.lite.TFLiteConverter.from_keras_model(model)
+            converter.target_spec.supported_ops = [
+                tf.lite.OpsSet.TFLITE_BUILTINS,
+                tf.lite.OpsSet.SELECT_TF_OPS,
+            ]
+            converter._experimental_lower_tensor_list_ops = False
+            tflite_model = converter.convert()
+        except Exception as retry_exc:
+            conversion_errors.append(
+                f"select_tf_ops: {type(retry_exc).__name__}: {retry_exc}"
+            )
+
+    if tflite_model is not None:
+        with open(os.path.join(export_path, 'model.tflite'), 'wb') as f:
+            f.write(tflite_model)
+    else:
+        with open(os.path.join(export_path, 'model.tflite.error.txt'), 'w') as f:
+            f.write("\n\n".join(conversion_errors))
     
     print(f"✅ Model exported to {export_path}/")
     print(f"   - planetary_health_model.keras")
     print(f"   - saved_model/")
-    print(f"   - model.tflite ({len(tflite_model)/1024/1024:.1f} MB)")
+    if tflite_model is not None:
+        print(f"   - model.tflite ({len(tflite_model)/1024/1024:.1f} MB)")
+    else:
+        print("   - model.tflite skipped; see model.tflite.error.txt")
 
 
 # ============================================================
@@ -364,6 +408,8 @@ def main():
     parser.add_argument('--data-dir', default='/kaggle/input')
     parser.add_argument('--output-dir', default='/kaggle/working')
     parser.add_argument('--synthetic', action='store_true', help='Use synthetic data')
+    parser.add_argument('--allow-cpu-fallback', action='store_true',
+                        help='Continue on CPU/GPU when TPU attach fails')
     args = parser.parse_args()
     
     print("=" * 60)
@@ -376,7 +422,7 @@ def main():
     print()
     
     # Setup TPU
-    strategy = setup_tpu()
+    strategy = setup_tpu(require_tpu=not args.allow_cpu_fallback)
     
     # Load data
     print("📥 Loading data...")

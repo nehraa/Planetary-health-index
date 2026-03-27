@@ -11,7 +11,8 @@ Run with:
 import logging
 import sys
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 import config
@@ -40,7 +41,7 @@ app = FastAPI(
 # CORS — allow the Go backend to call us
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=config.CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -48,6 +49,24 @@ app.add_middleware(
 
 # Mount routes
 app.include_router(router)
+
+
+@app.middleware("http")
+async def require_service_token(request: Request, call_next):
+    if not config.SERVICE_TOKEN:
+        return await call_next(request)
+
+    if request.url.path in {"/livez", "/health", "/readyz", "/docs", "/openapi.json", "/redoc"}:
+        return await call_next(request)
+
+    auth_header = request.headers.get("Authorization", "")
+    expected = f"Bearer {config.SERVICE_TOKEN}"
+    if auth_header != expected:
+        return JSONResponse(
+            status_code=401,
+            content={"detail": "unauthorized ml-service request"},
+        )
+    return await call_next(request)
 
 
 @app.on_event("startup")

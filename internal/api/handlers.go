@@ -1,9 +1,11 @@
 package api
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -12,21 +14,34 @@ import (
 	"github.com/planetary-health-index/planetary-health/internal/database"
 	"github.com/planetary-health-index/planetary-health/internal/ingestion"
 	"github.com/planetary-health-index/planetary-health/internal/models"
+	"github.com/planetary-health-index/planetary-health/internal/score"
 )
 
 type Handler struct {
-	db     *database.DB
-	log    *slog.Logger
-	hub    *Hub
-	start  time.Time
+	db                  *database.DB
+	log                 *slog.Logger
+	hub                 *Hub
+	start               time.Time
+	httpClient          *http.Client
+	mlServiceURL        string
+	mlServiceToken      string
+	repoRoot            string
+	allowFallbackTrends bool
+	ingestAPIKey        string
 }
 
-func NewHandler(db *database.DB, log *slog.Logger, hub *Hub) *Handler {
+func NewHandler(db *database.DB, log *slog.Logger, hub *Hub, mlServiceURL, mlServiceToken, repoRoot string, allowFallbackTrends bool, ingestAPIKey string) *Handler {
 	return &Handler{
-		db:    db,
-		log:   log,
-		hub:   hub,
-		start: time.Now(),
+		db:                  db,
+		log:                 log,
+		hub:                 hub,
+		start:               time.Now(),
+		httpClient:          &http.Client{Timeout: 90 * time.Second},
+		mlServiceURL:        mlServiceURL,
+		mlServiceToken:      mlServiceToken,
+		repoRoot:            repoRoot,
+		allowFallbackTrends: allowFallbackTrends,
+		ingestAPIKey:        ingestAPIKey,
 	}
 }
 
@@ -34,11 +49,15 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 	api := r.Group("/api/v1")
 	{
 		api.GET("/health", h.Health)
+		api.GET("/livez", h.Livez)
+		api.GET("/readyz", h.Readyz)
 		api.GET("/score", h.GetScore)
 		api.GET("/readings", h.GetReadings)
 		api.GET("/anomalies", h.GetAnomalies)
 		api.GET("/correlations", h.GetCorrelations)
 		api.GET("/trends", h.GetTrends)
+		api.GET("/history/composite", h.GetHistoricalComposite)
+		api.GET("/records", h.GetRecords)
 		api.GET("/regions", h.GetRegions)
 		api.GET("/regions/:region/score", h.GetRegionScore)
 		api.POST("/ingest", h.TriggerIngest)
@@ -51,36 +70,112 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 
 // GET /api/v1/health
 func (h *Handler) Health(c *gin.Context) {
-	dbStatus := "connected"
-	if err := h.db.Ping(); err != nil {
+	h.Readyz(c)
+}
+
+func (h *Handler) Livez(c *gin.Context) {
+	c.JSON(http.StatusOK, gin.H{
+		"status":    "live",
+		"service":   "api",
+		"timestamp": time.Now().UTC(),
+		"uptime":    time.Since(h.start).Round(time.Second).String(),
+	})
+}
+
+func (h *Handler) Readyz(c *gin.Context) {
+	dbStatus := "disconnected"
+	ready := true
+	dependencies := []gin.H{}
+	if h.db != nil && h.db.Ping() == nil {
+		dbStatus = "connected"
+	} else if h.db != nil {
 		dbStatus = "disconnected"
+		ready = false
+	} else {
+		ready = false
+	}
+	dependencies = append(dependencies, gin.H{
+		"name":     "postgres",
+		"status":   dbStatus,
+		"required": true,
+	})
+
+	mlStatus := "disabled"
+	if strings.TrimSpace(h.mlServiceURL) != "" {
+		mlStatus = "unverified"
+		readyURL := strings.TrimRight(h.mlServiceURL, "/") + "/readyz"
+		req, err := http.NewRequest(http.MethodGet, readyURL, nil)
+		if err == nil {
+			if strings.TrimSpace(h.mlServiceToken) != "" {
+				req.Header.Set("Authorization", "Bearer "+h.mlServiceToken)
+			}
+			resp, reqErr := h.httpClient.Do(req)
+			if reqErr == nil {
+				defer resp.Body.Close()
+				if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+					mlStatus = "ready"
+				} else {
+					mlStatus = fmt.Sprintf("degraded (%d)", resp.StatusCode)
+				}
+			} else {
+				mlStatus = "unreachable"
+			}
+		}
+		dependencies = append(dependencies, gin.H{
+			"name":     "ml-service",
+			"status":   mlStatus,
+			"required": false,
+		})
 	}
 
-	c.JSON(http.StatusOK, models.HealthResponse{
-		Status:    "ok",
-		Uptime:    time.Since(h.start).Round(time.Second).String(),
-		Timestamp: time.Now().UTC(),
-		Database:  dbStatus,
+	status := "ready"
+	code := http.StatusOK
+	if !ready {
+		status = "degraded"
+		code = http.StatusServiceUnavailable
+	}
+
+	c.JSON(code, gin.H{
+		"status":       status,
+		"service":      "api",
+		"uptime":       time.Since(h.start).Round(time.Second).String(),
+		"timestamp":    time.Now().UTC(),
+		"database":     dbStatus,
+		"dependencies": dependencies,
 	})
 }
 
 // GET /api/v1/score
 func (h *Handler) GetScore(c *gin.Context) {
-	score, err := h.db.GetLatestScore()
-	if err != nil {
-		h.log.Error("get score", "error", err)
-		c.JSON(http.StatusInternalServerError, models.APIResponse{Status: "error", Error: "failed to get score"})
+	snapshot, liveErr := h.getLiveDashboardSnapshot()
+	if liveErr == nil && snapshot != nil {
+		c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: snapshot.Score})
 		return
 	}
-	if score == nil {
-		c.JSON(http.StatusNotFound, models.APIResponse{Status: "error", Error: "no score available yet. Run ingestion first."})
-		return
+
+	if h.db != nil {
+		score, err := h.db.GetLatestScore()
+		if err != nil {
+			h.log.Error("get stored score", "error", err)
+		} else if score != nil {
+			fallback := h.decorateStoredScore(*score)
+			c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: fallback})
+			return
+		}
 	}
-	c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: score})
+
+	if liveErr != nil {
+		h.log.Error("build live score", "error", liveErr)
+	}
+	c.JSON(http.StatusNotFound, models.APIResponse{Status: "error", Error: "no score available yet. Run ingestion first."})
 }
 
 // GET /api/v1/readings
 func (h *Handler) GetReadings(c *gin.Context) {
+	if h.db == nil {
+		c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: []models.EnvironmentalReading{}, Count: 0})
+		return
+	}
 	source := c.Query("source")
 	metric := c.Query("metric")
 	region := c.Query("region")
@@ -100,6 +195,15 @@ func (h *Handler) GetReadings(c *gin.Context) {
 
 // GET /api/v1/anomalies
 func (h *Handler) GetAnomalies(c *gin.Context) {
+	if h.db == nil {
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err != nil {
+			c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: []models.Anomaly{}, Count: 0})
+			return
+		}
+		c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: snapshot.Anomalies, Count: len(snapshot.Anomalies)})
+		return
+	}
 	severity := c.Query("severity")
 	hours := intParam(c, "hours", 24)
 
@@ -110,13 +214,36 @@ func (h *Handler) GetAnomalies(c *gin.Context) {
 		return
 	}
 	if anomalies == nil {
-		anomalies = []models.Anomaly{}
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err == nil {
+			anomalies = snapshot.Anomalies
+		} else {
+			anomalies = []models.Anomaly{}
+		}
+	}
+	if severity != "" {
+		filtered := make([]models.Anomaly, 0, len(anomalies))
+		for _, anomaly := range anomalies {
+			if anomaly.Severity == severity {
+				filtered = append(filtered, anomaly)
+			}
+		}
+		anomalies = filtered
 	}
 	c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: anomalies, Count: len(anomalies)})
 }
 
 // GET /api/v1/correlations
 func (h *Handler) GetCorrelations(c *gin.Context) {
+	if h.db == nil {
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err != nil {
+			c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: []models.Correlation{}, Count: 0})
+			return
+		}
+		c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: snapshot.Correlations, Count: len(snapshot.Correlations)})
+		return
+	}
 	metric := c.Query("metric")
 	period := c.Query("period")
 
@@ -127,34 +254,45 @@ func (h *Handler) GetCorrelations(c *gin.Context) {
 		return
 	}
 	if corrs == nil {
-		corrs = []models.Correlation{}
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err == nil {
+			corrs = snapshot.Correlations
+		} else {
+			corrs = []models.Correlation{}
+		}
+	}
+	if metric != "" {
+		filtered := make([]models.Correlation, 0, len(corrs))
+		for _, correlation := range corrs {
+			if correlation.Metric1 == metric || correlation.Metric2 == metric {
+				filtered = append(filtered, correlation)
+			}
+		}
+		corrs = filtered
+	}
+	if period != "" {
+		filtered := make([]models.Correlation, 0, len(corrs))
+		for _, correlation := range corrs {
+			if correlation.Period == period {
+				filtered = append(filtered, correlation)
+			}
+		}
+		corrs = filtered
 	}
 	c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: corrs, Count: len(corrs)})
 }
 
-// GET /api/v1/trends
-func (h *Handler) GetTrends(c *gin.Context) {
-	metric := c.Query("metric")
-	if metric == "" {
-		c.JSON(http.StatusBadRequest, models.APIResponse{Status: "error", Error: "metric parameter is required"})
-		return
-	}
-	days := intParam(c, "days", 30)
-
-	data, err := h.db.GetTrendData(metric, days)
-	if err != nil {
-		h.log.Error("get trends", "error", err)
-		c.JSON(http.StatusInternalServerError, models.APIResponse{Status: "error", Error: "failed to get trends"})
-		return
-	}
-	if data == nil {
-		data = []map[string]interface{}{}
-	}
-	c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: data, Count: len(data)})
-}
-
 // GET /api/v1/regions
 func (h *Handler) GetRegions(c *gin.Context) {
+	if h.db == nil {
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err != nil {
+			c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: []liveRegionSnapshot{}, Count: 0})
+			return
+		}
+		c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: snapshot.Regions, Count: len(snapshot.Regions)})
+		return
+	}
 	regions, err := h.db.GetRegions()
 	if err != nil {
 		h.log.Error("get regions", "error", err)
@@ -162,6 +300,11 @@ func (h *Handler) GetRegions(c *gin.Context) {
 		return
 	}
 	if regions == nil {
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err == nil {
+			c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: snapshot.Regions, Count: len(snapshot.Regions)})
+			return
+		}
 		regions = []string{}
 	}
 	c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: regions, Count: len(regions)})
@@ -169,6 +312,28 @@ func (h *Handler) GetRegions(c *gin.Context) {
 
 // GET /api/v1/regions/:region/score
 func (h *Handler) GetRegionScore(c *gin.Context) {
+	if h.db == nil {
+		snapshot, err := h.getLiveDashboardSnapshot()
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, models.APIResponse{Status: "error", Error: "database unavailable"})
+			return
+		}
+		region := c.Param("region")
+		for _, item := range snapshot.Regions {
+			if strings.EqualFold(item.Name, region) {
+				c.JSON(http.StatusOK, models.APIResponse{Status: "ok", Data: models.PlanetaryHealthScore{
+					Overall:   item.Score,
+					Air:       item.Air,
+					Climate:   item.Climate,
+					Ocean:     item.Water,
+					Timestamp: snapshot.GeneratedAt,
+				}})
+				return
+			}
+		}
+		c.JSON(http.StatusNotFound, models.APIResponse{Status: "error", Error: "no data for region " + region})
+		return
+	}
 	region := c.Param("region")
 
 	// Get latest readings for this region and compute a simple score
@@ -190,6 +355,16 @@ func (h *Handler) GetRegionScore(c *gin.Context) {
 
 // POST /api/v1/ingest
 func (h *Handler) TriggerIngest(c *gin.Context) {
+	if strings.TrimSpace(h.ingestAPIKey) != "" {
+		if c.GetHeader("X-PHI-Ingest-Key") != h.ingestAPIKey {
+			c.JSON(http.StatusUnauthorized, models.APIResponse{Status: "error", Error: "unauthorized ingest request"})
+			return
+		}
+	}
+	if h.db == nil {
+		c.JSON(http.StatusServiceUnavailable, models.APIResponse{Status: "error", Error: "database unavailable"})
+		return
+	}
 	var body struct {
 		Source string `json:"source"`
 	}
@@ -243,6 +418,9 @@ func (h *Handler) TriggerIngest(c *gin.Context) {
 }
 
 func (h *Handler) computeAndStoreScore() {
+	if h.db == nil {
+		return
+	}
 	// Get readings from last 24 hours
 	readings, err := h.db.GetReadings("", "", "", 24)
 	if err != nil || len(readings) == 0 {
@@ -253,6 +431,67 @@ func (h *Handler) computeAndStoreScore() {
 	if err := h.db.InsertScore(score); err != nil {
 		h.log.Error("insert score", "error", err)
 	}
+}
+
+func (h *Handler) decorateStoredScore(value models.PlanetaryHealthScore) models.PlanetaryHealthScore {
+	if value.Domains == nil {
+		value.Domains = map[string]models.ScoreDomain{
+			"air": {
+				Score:      value.Air,
+				Status:     "observed",
+				Source:     "database aggregate",
+				Coverage:   "recent ingested readings",
+				Confidence: 0.72,
+				UpdatedAt:  timePointer(value.Timestamp),
+				Notes:      "Stored aggregate computed from recent database readings.",
+			},
+			"climate": {
+				Score:      value.Climate,
+				Status:     "observed",
+				Source:     "database aggregate",
+				Coverage:   "recent ingested readings",
+				Confidence: 0.7,
+				UpdatedAt:  timePointer(value.Timestamp),
+				Notes:      "Stored aggregate computed from recent database readings.",
+			},
+			"fire": {
+				Score:      value.Fire,
+				Status:     "observed",
+				Source:     "database aggregate",
+				Coverage:   "recent ingested readings",
+				Confidence: 0.68,
+				UpdatedAt:  timePointer(value.Timestamp),
+				Notes:      "Stored aggregate computed from recent database readings.",
+			},
+			"ice": {
+				Score:      value.Ice,
+				Status:     "degraded",
+				Source:     "legacy stored aggregate",
+				Coverage:   "live sources unavailable during request",
+				Confidence: 0.2,
+				UpdatedAt:  timePointer(value.Timestamp),
+				Notes:      "Legacy stored score returned because live multi-source rollup was unavailable.",
+			},
+			"ocean": {
+				Score:      value.Ocean,
+				Status:     "degraded",
+				Source:     "legacy stored aggregate",
+				Coverage:   "live sources unavailable during request",
+				Confidence: 0.2,
+				UpdatedAt:  timePointer(value.Timestamp),
+				Notes:      "Legacy stored score returned because live multi-source rollup was unavailable.",
+			},
+		}
+	}
+	if value.Provenance == nil {
+		value.Provenance = &models.ScoreProvenance{
+			Methodology: "stored_database_score_fallback",
+			GeneratedBy: "go-api",
+			DataSources: []string{"postgres"},
+			FallbackUsed: true,
+		}
+	}
+	return value
 }
 
 // --- Helper functions ---
@@ -270,49 +509,7 @@ func intParam(c *gin.Context, key string, defaultVal int) int {
 }
 
 func computeOverallScore(readings []models.EnvironmentalReading) models.PlanetaryHealthScore {
-	// Aggregate by metric category
-	var airScores, climateScores, fireScores []float64
-
-	for _, r := range readings {
-		switch r.Metric {
-		case "aqi", "pm25", "pm10", "no2", "o3", "so2", "co":
-			airScores = append(airScores, float64(r.Quality))
-		case "temperature_max", "temperature_avg", "co2_ppm":
-			// For temperature, lower anomaly = better
-			climateScores = append(climateScores, float64(r.Quality))
-		case "fire_count", "fire_radiative_power":
-			fireScores = append(fireScores, float64(r.Quality))
-		}
-	}
-
-	air := avgScore(airScores)
-	climate := avgScore(climateScores)
-	fire := avgScore(fireScores)
-	ice := 60.0 // Placeholder
-	ocean := 65.0 // Placeholder
-
-	overall := (air*0.3 + climate*0.25 + fire*0.15 + ice*0.15 + ocean*0.15)
-
-	trend := "stable"
-	switch {
-	case overall < 30:
-		trend = "critical"
-	case overall < 50:
-		trend = "declining"
-	case overall > 75:
-		trend = "improving"
-	}
-
-	return models.PlanetaryHealthScore{
-		Overall:   round(overall),
-		Air:       round(air),
-		Climate:   round(climate),
-		Fire:      round(fire),
-		Ice:       round(ice),
-		Ocean:     round(ocean),
-		Timestamp: time.Now().UTC(),
-		Trend:     trend,
-	}
+	return score.CalculateStoredScore(readings)
 }
 
 func computeRegionalScore(readings []models.EnvironmentalReading) models.PlanetaryHealthScore {

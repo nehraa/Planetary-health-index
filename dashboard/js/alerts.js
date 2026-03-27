@@ -58,7 +58,11 @@ const AlertSystem = (() => {
     const tickerEl = document.getElementById('ticker-content');
     if (!tickerEl) return;
 
-    // Double the content for seamless loop
+    if (!tickerEl.children.length) {
+      setTickerItems([]);
+      return;
+    }
+
     const html = tickerEl.innerHTML;
     tickerEl.innerHTML = html + html;
   }
@@ -78,6 +82,30 @@ const AlertSystem = (() => {
     if (bar && severity === 'critical') {
       bar.classList.add('critical');
     }
+  }
+
+  function setTickerItems(items) {
+    const tickerEl = document.getElementById('ticker-content');
+    if (!tickerEl) return;
+
+    const bar = document.querySelector('.ticker-bar');
+    if (bar) {
+      bar.classList.remove('critical');
+    }
+
+    const entries = Array.isArray(items) && items.length
+      ? items
+      : [{ text: 'No high-severity anomalies reported in the latest live fetch.', severity: 'warning' }];
+
+    const html = entries.map((entry) => {
+      const severity = entry.severity || 'warning';
+      if (bar && severity === 'critical') {
+        bar.classList.add('critical');
+      }
+      return `<span class="ticker-item ${severity}">${entry.text}</span>`;
+    }).join('');
+
+    tickerEl.innerHTML = html + html;
   }
 
   // --- Badge Counter ---
@@ -142,7 +170,7 @@ const AlertSystem = (() => {
     });
   }
 
-  return { init, addTickerItem, addAlert, updateBadge, toggleSound, sendBrowserNotification };
+  return { init, addTickerItem, addAlert, updateBadge, toggleSound, sendBrowserNotification, setTickerItems };
 })();
 
 // Auto-init when DOM is ready
