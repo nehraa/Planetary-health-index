@@ -15,15 +15,7 @@
   <div class="ticker-bar" id="ticker-bar">
     <div class="ticker-label">⚡ ALERTS</div>
     <div class="ticker-track">
-      <div class="ticker-content" id="ticker-content">
-        <!-- Populated by JS / API -->
-        <span class="ticker-item critical">🔴 CRITICAL: PM2.5 in Delhi exceeds 500μg/m³ — 5× WHO limit</span>
-        <span class="ticker-item alert">🟠 ALERT: Arctic sea ice extent 15% below 2020 average</span>
-        <span class="ticker-item warning">🟡 WARNING: CO₂ at Mauna Loa exceeds 425 ppm</span>
-        <span class="ticker-item critical">🔴 CRITICAL: Antarctic ice shelf fracture detected — Thwaites Glacier</span>
-        <span class="ticker-item alert">🟠 ALERT: Global wildfire activity 40% above 10-year average</span>
-        <span class="ticker-item warning">🟡 WARNING: Ocean surface temperature anomaly +1.2°C above normal</span>
-      </div>
+      <div class="ticker-content" id="ticker-content"></div>
     </div>
   </div>
 
@@ -32,7 +24,7 @@
   <!-- ============================== -->
   <header class="dashboard-header">
     <h1 class="dashboard-title">Planetary Health Index</h1>
-    <p class="dashboard-subtitle">Watch Earth's health decline in real-time</p>
+    <p class="dashboard-subtitle">Trace live planetary signals, evidence quality, and model-backed forecasts</p>
     <div class="dashboard-timestamp">
       <span id="current-time"></span> &nbsp;·&nbsp; Last update: <span id="last-update">—</span>
     </div>
@@ -42,15 +34,125 @@
   <!-- SCORE HERO                     -->
   <!-- ============================== -->
   <section class="score-hero">
-    <div class="score-value score-danger" id="health-score">47</div>
+    <div class="score-value" id="health-score">—</div>
     <div class="score-label">Earth Health Score</div>
-    <div class="score-trend trend-down" id="score-trend">↓ −2.3%</div>
+    <div class="score-trend trend-stable" id="score-trend">Loading live score</div>
+    <div class="score-provenance" id="score-provenance">Waiting for source lineage and methodology.</div>
   </section>
 
   <!-- ============================== -->
   <!-- MAIN GRID                      -->
   <!-- ============================== -->
   <main class="dashboard-grid">
+
+    <!-- ===== Historical Impact Composite ===== -->
+    <section class="card full-width history-card history-state-loading" id="history-lab">
+      <div class="card-header history-card-header">
+        <div>
+          <span class="card-title">Historical Impact Composite</span>
+          <p class="history-card-subtitle" id="history-subtitle">
+            Loading aligned historical observations from the backend composite feed.
+          </p>
+        </div>
+        <span class="card-badge updated" id="history-badge">Loading</span>
+      </div>
+
+      <div class="history-status" id="history-status" role="status" aria-live="polite">
+        Loading historical composite from <code>/api/v1/history/composite</code>.
+      </div>
+
+      <div class="history-stage" id="history-stage">
+        <div class="history-globe-panel">
+          <div class="history-scroll-hint" id="history-scroll-hint">Waiting for historical observations</div>
+          <canvas id="history-globe" aria-label="Historical planetary state"></canvas>
+          <div class="history-globe-overlay">
+            <div class="history-year" id="history-year">--</div>
+            <div class="history-era" id="history-era-label">Observed composite point</div>
+          </div>
+        </div>
+
+        <div class="history-copy-panel">
+          <div class="history-eyebrow" id="history-eyebrow">Historical composite</div>
+          <h2 class="history-heading" id="history-heading">Loading historical composite...</h2>
+          <p class="history-copy" id="history-copy">
+            This panel will render observed composite points returned by the backend. If the endpoint has no
+            historical coverage yet, it will show an explicit unavailable state instead of seeded values.
+          </p>
+
+          <div class="history-signal-grid">
+            <div class="history-signal">
+              <div class="history-signal-topline">
+                <span class="history-signal-label">Earth buffer</span>
+                <strong class="history-signal-value" id="history-buffer-value">--</strong>
+              </div>
+              <div class="history-signal-bar"><span id="history-buffer-bar"></span></div>
+            </div>
+
+            <div class="history-signal">
+              <div class="history-signal-topline">
+                <span class="history-signal-label">Human exposure</span>
+                <strong class="history-signal-value" id="history-exposure-value">--</strong>
+              </div>
+              <div class="history-signal-bar danger"><span id="history-exposure-bar"></span></div>
+            </div>
+
+            <div class="history-signal">
+              <div class="history-signal-topline">
+                <span class="history-signal-label">System load</span>
+                <strong class="history-signal-value" id="history-load-value">--</strong>
+              </div>
+              <div class="history-signal-bar warning"><span id="history-load-bar"></span></div>
+            </div>
+          </div>
+
+          <div class="history-story-grid" id="history-story-grid"></div>
+        </div>
+      </div>
+
+      <div class="history-controls">
+        <div>
+          <label class="history-control-label" for="history-timeline">Historical timeline</label>
+          <p class="history-control-copy" id="history-control-copy">
+            The slider will use the exact point labels returned by the backend, at the source resolution that
+            feed actually provides.
+          </p>
+        </div>
+
+        <div class="history-range-wrap">
+          <div class="history-range-labels">
+            <span id="history-range-start">--</span>
+            <span id="history-range-current">--</span>
+            <span id="history-range-end">--</span>
+          </div>
+          <input type="range" id="history-timeline" min="0" max="0" step="1" value="0" disabled>
+          <div class="history-ticks" id="history-ticks"></div>
+        </div>
+      </div>
+
+      <div class="history-impact-grid" id="history-impact-grid"></div>
+
+      <div class="history-chart-shell">
+        <div class="history-chart-header">
+          <div>
+            <span class="card-title">Correlation Lens</span>
+            <p class="history-chart-copy" id="history-chart-copy">
+              Normalized movement will appear when the backend returns numeric historical series.
+            </p>
+          </div>
+          <div class="history-chart-tabs" id="history-chart-tabs"></div>
+        </div>
+
+        <div class="chart-canvas-wrap history-chart-wrap">
+          <canvas id="history-impact-chart"></canvas>
+        </div>
+
+        <div class="history-chart-legend" id="history-chart-legend"></div>
+      </div>
+
+      <div class="history-footnote" id="history-footnote">
+        Waiting for historical composite metadata from the backend.
+      </div>
+    </section>
 
     <!-- ===== Gauge + Sub-scores ===== -->
     <div class="card">
@@ -62,35 +164,40 @@
         <div class="gauge-canvas-wrap">
           <canvas id="gauge-canvas"></canvas>
           <div class="gauge-center-label">
-            <div class="value text-critical" id="gauge-center-value">47</div>
+            <div class="value" id="gauge-center-value">—</div>
             <div class="label">Score</div>
           </div>
         </div>
         <div class="sub-scores" id="sub-scores">
           <div class="sub-score-row" data-metric="air">
             <span class="sub-score-name">Air</span>
-            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:38%;background:#f44336"></div></div>
-            <span class="sub-score-val" style="color:#f44336">38</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:0%;background:rgba(255,255,255,0.16)"></div></div>
+            <span class="sub-score-val">—</span>
+            <div class="sub-score-meta">Awaiting evidence</div>
           </div>
           <div class="sub-score-row" data-metric="climate">
             <span class="sub-score-name">Climate</span>
-            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:45%;background:#ff9800"></div></div>
-            <span class="sub-score-val" style="color:#ff9800">45</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:0%;background:rgba(255,255,255,0.16)"></div></div>
+            <span class="sub-score-val">—</span>
+            <div class="sub-score-meta">Awaiting evidence</div>
           </div>
           <div class="sub-score-row" data-metric="fire">
             <span class="sub-score-name">Fire</span>
-            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:32%;background:#f44336"></div></div>
-            <span class="sub-score-val" style="color:#f44336">32</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:0%;background:rgba(255,255,255,0.16)"></div></div>
+            <span class="sub-score-val">—</span>
+            <div class="sub-score-meta">Awaiting evidence</div>
           </div>
           <div class="sub-score-row" data-metric="ice">
             <span class="sub-score-name">Ice</span>
-            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:55%;background:#ffc107"></div></div>
-            <span class="sub-score-val" style="color:#ffc107">55</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:0%;background:rgba(255,255,255,0.16)"></div></div>
+            <span class="sub-score-val">—</span>
+            <div class="sub-score-meta">Awaiting evidence</div>
           </div>
           <div class="sub-score-row" data-metric="ocean">
             <span class="sub-score-name">Ocean</span>
-            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:50%;background:#ff9800"></div></div>
-            <span class="sub-score-val" style="color:#ff9800">50</span>
+            <div class="sub-score-bar-wrap"><div class="sub-score-bar" style="width:0%;background:rgba(255,255,255,0.16)"></div></div>
+            <span class="sub-score-val">—</span>
+            <div class="sub-score-meta">Awaiting evidence</div>
           </div>
         </div>
       </div>
@@ -145,24 +252,15 @@
       </div>
       <div class="chart-tabs">
         <button class="chart-tab active" data-metric="aqi">AQI</button>
-        <button class="chart-tab" data-metric="temperature">Temp Anomaly</button>
+        <button class="chart-tab" data-metric="temperature">Temperature</button>
         <button class="chart-tab" data-metric="co2">CO₂</button>
         <button class="chart-tab" data-metric="fires">Fire Count</button>
-        <button class="chart-tab" data-metric="ice">Ice Coverage</button>
+        <button class="chart-tab" data-metric="ice">Sea Ice Extent</button>
       </div>
       <div class="chart-canvas-wrap">
         <canvas id="trend-chart"></canvas>
       </div>
-      <div class="chart-legend">
-        <div class="chart-legend-item">
-          <div class="chart-legend-line" style="background:#ff4444"></div>
-          Current Period
-        </div>
-        <div class="chart-legend-item">
-          <div class="chart-legend-line dashed" style="color:rgba(255,255,255,0.25)"></div>
-          This Day Last Year
-        </div>
-      </div>
+      <div class="chart-legend"></div>
     </div>
 
     <!-- ===== Anomaly Feed ===== -->
@@ -172,103 +270,18 @@
         <span class="card-badge live">● LIVE</span>
       </div>
       <div class="anomaly-feed" id="anomaly-feed">
-        <!-- Populated by JS -->
-        <div class="anomaly-item severity-critical">
-          <span class="anomaly-severity critical">CRITICAL</span>
-          <div class="anomaly-body">
-            <div class="anomaly-title">PM2.5 in Delhi exceeds 500μg/m³</div>
-            <div class="anomaly-meta">
-              <span>Delhi, India</span>
-              <span class="z-score">Z=4.8</span>
-              <span>12m ago</span>
-            </div>
-          </div>
-        </div>
-        <div class="anomaly-item severity-critical">
-          <span class="anomaly-severity critical">CRITICAL</span>
-          <div class="anomaly-body">
-            <div class="anomaly-title">Thwaites Glacier ice shelf fracture — mass loss accelerating</div>
-            <div class="anomaly-meta">
-              <span>West Antarctica</span>
-              <span class="z-score">Z=5.2</span>
-              <span>47m ago</span>
-            </div>
-          </div>
-        </div>
-        <div class="anomaly-item severity-alert">
-          <span class="anomaly-severity alert">ALERT</span>
-          <div class="anomaly-body">
-            <div class="anomaly-title">Arctic sea ice 15% below 2020 baseline</div>
-            <div class="anomaly-meta">
-              <span>Arctic Ocean</span>
-              <span class="z-score">Z=3.1</span>
-              <span>2h ago</span>
-            </div>
-          </div>
-        </div>
-        <div class="anomaly-item severity-alert">
-          <span class="anomaly-severity alert">ALERT</span>
-          <div class="anomaly-body">
-            <div class="anomaly-title">Wildfire activity 40% above decadal average</div>
-            <div class="anomaly-meta">
-              <span>Global</span>
-              <span class="z-score">Z=2.7</span>
-              <span>3h ago</span>
-            </div>
-          </div>
-        </div>
-        <div class="anomaly-item severity-warning">
-          <span class="anomaly-severity warning">WARNING</span>
-          <div class="anomaly-body">
-            <div class="anomaly-title">Ocean surface temp +1.2°C above 1991-2020 mean</div>
-            <div class="anomaly-meta">
-              <span>North Atlantic</span>
-              <span class="z-score">Z=2.1</span>
-              <span>5h ago</span>
-            </div>
-          </div>
-        </div>
-        <div class="anomaly-item severity-warning">
-          <span class="anomaly-severity warning">WARNING</span>
-          <div class="anomaly-body">
-            <div class="anomaly-title">CO₂ concentration at Mauna Loa exceeds 425 ppm</div>
-            <div class="anomaly-meta">
-              <span>Hawaii, USA</span>
-              <span class="z-score">Z=1.9</span>
-              <span>8h ago</span>
-            </div>
-          </div>
-        </div>
+        <div class="status-empty">Loading live anomaly feed...</div>
       </div>
     </div>
 
     <!-- ===== Correlation Insights ===== -->
     <div class="card">
       <div class="card-header">
-        <span class="card-title">Did You Know?</span>
+        <span class="card-title">Observed Correlations</span>
         <span class="card-badge updated">Insights</span>
       </div>
       <div class="correlation-grid" id="correlation-grid">
-        <div class="correlation-card revealed">
-          <div class="correlation-icon">🏥</div>
-          <div class="correlation-text">When PM2.5 rises <strong>50μg/m³</strong>, emergency room visits increase <strong>12%</strong> within 48 hours.</div>
-          <div class="correlation-source">Source: Lancet Planetary Health, 2023</div>
-        </div>
-        <div class="correlation-card revealed">
-          <div class="correlation-icon">🔥</div>
-          <div class="correlation-text">Regions with <strong>+2°C</strong> temperature anomaly see <strong>3× more</strong> wildfire ignitions.</div>
-          <div class="correlation-source">Source: Nature Climate Change, 2024</div>
-        </div>
-        <div class="correlation-card revealed">
-          <div class="correlation-icon">🌊</div>
-          <div class="correlation-text">Every <strong>1mm/yr</strong> of sea level rise displaces approximately <strong>1 million</strong> coastal residents.</div>
-          <div class="correlation-source">Source: IPCC AR6, 2023</div>
-        </div>
-        <div class="correlation-card revealed">
-          <div class="correlation-icon">🧊</div>
-          <div class="correlation-text">Arctic ice loss reduces Earth's <strong>albedo</strong>, absorbing <strong>0.5 W/m²</strong> more solar radiation since 1979.</div>
-          <div class="correlation-source">Source: NASA GISS</div>
-        </div>
+        <div class="status-empty">Loading observed correlation insights...</div>
       </div>
     </div>
 
@@ -280,21 +293,14 @@
       </div>
       <div class="record-grid">
         <div class="record-item">
-          <div class="record-count" id="records-broken">7</div>
+          <div class="record-count" id="records-broken">—</div>
           <div class="record-label">Records Broken Today</div>
         </div>
         <div class="record-item">
-          <div class="record-detail" id="records-worst">
-            <div class="record-detail">Worst PM2.5 in <strong>Delhi</strong> since Jan 2023</div>
-            <div class="record-detail">Lowest Arctic ice extent for March on record</div>
-            <div class="record-detail">Highest North Atlantic SST anomaly ever recorded</div>
-          </div>
+          <div class="record-detail" id="records-worst"><div class="status-empty">Loading record highlights...</div></div>
         </div>
         <div class="record-item">
-          <div class="record-detail" id="records-first">
-            <div class="record-detail">First <strong>Category 5</strong> cyclone in South Atlantic in 23 years</div>
-            <div class="record-detail">First consecutive month above <strong>1.5°C</strong> global anomaly</div>
-          </div>
+          <div class="record-detail" id="records-first"><div class="status-empty">Loading category highlights...</div></div>
         </div>
       </div>
     </div>
@@ -306,11 +312,11 @@
   <!-- ============================== -->
   <footer class="dashboard-footer">
     <div class="footer-data">
-      Data: <a href="https://openaq.org" target="_blank">OpenAQ</a> ·
+      Data: <a href="https://open-meteo.com" target="_blank">Open-Meteo</a> ·
       <a href="https://www.noaa.gov" target="_blank">NOAA</a> ·
       <a href="https://nasa.gov" target="_blank">NASA</a> ·
-      <a href="https://www.usgs.gov" target="_blank">USGS</a> ·
-      <a href="https://gml.noaa.gov/ccgg/trends/" target="_blank">Mauna Loa</a>
+      <a href="https://nsidc.org" target="_blank">NSIDC</a> ·
+      <a href="https://www.worldbank.org" target="_blank">World Bank</a>
     </div>
     <div class="footer-update">Updated every 6 hours · Data latency: ~15 minutes</div>
     <div class="footer-github">
@@ -332,64 +338,7 @@
   <!-- ============================== -->
   <script src="js/charts.js"></script>
   <script src="js/alerts.js"></script>
+  <script src="js/history.js"></script>
   <script src="js/app.js"></script>
-
-  <!-- Initial gauge render (will be updated by app.js) -->
-  <script>
-    document.addEventListener('DOMContentLoaded', () => {
-      // Draw initial gauge
-      const gaugeCanvas = document.getElementById('gauge-canvas');
-      if (gaugeCanvas) Charts.GaugeChart(gaugeCanvas, 47);
-
-      // Draw initial trend chart with mock data
-      const trendCanvas = document.getElementById('trend-chart');
-      if (trendCanvas) {
-        const days = 30;
-        const labels = [];
-        const current = [];
-        const comparison = [];
-        const now = new Date();
-        for (let i = days - 1; i >= 0; i--) {
-          const d = new Date(now);
-          d.setDate(d.getDate() - i);
-          labels.push(`${d.getMonth() + 1}/${d.getDate()}`);
-          // Declining AQI trend
-          current.push(85 + Math.sin(i * 0.3) * 15 - (days - i) * 1.2 + (Math.random() - 0.5) * 8);
-          // Last year comparison (better)
-          comparison.push(95 + Math.sin(i * 0.3) * 10 - (days - i) * 0.5 + (Math.random() - 0.5) * 6);
-        }
-        Charts.LineChart(trendCanvas, {
-          labels,
-          datasets: [
-            { label: 'Current', values: current, color: '#ff4444' },
-            { label: 'Last Year', values: comparison, color: 'rgba(255,255,255,0.25)', dashed: true }
-          ]
-        }, { minVal: 0, maxVal: 150 });
-      }
-
-      // Draw initial heat map with simplified regions
-      const mapCanvas = document.getElementById('region-map');
-      if (mapCanvas) {
-        const regions = [
-          { name: 'N.Am', score: 62, path: [[0.08, 0.18], [0.25, 0.15], [0.28, 0.35], [0.22, 0.45], [0.12, 0.42], [0.05, 0.30]] },
-          { name: 'S.Am', score: 48, path: [[0.20, 0.50], [0.30, 0.48], [0.32, 0.65], [0.27, 0.85], [0.18, 0.78], [0.16, 0.58]] },
-          { name: 'Europe', score: 58, path: [[0.43, 0.18], [0.55, 0.15], [0.58, 0.30], [0.50, 0.38], [0.42, 0.32]] },
-          { name: 'Africa', score: 38, path: [[0.42, 0.40], [0.55, 0.38], [0.60, 0.55], [0.55, 0.75], [0.45, 0.78], [0.40, 0.58]] },
-          { name: 'Asia', score: 35, path: [[0.56, 0.15], [0.80, 0.12], [0.85, 0.28], [0.78, 0.45], [0.62, 0.42], [0.58, 0.30]] },
-          { name: 'S.Asia', score: 28, path: [[0.62, 0.42], [0.72, 0.40], [0.75, 0.55], [0.68, 0.58], [0.60, 0.52]] },
-          { name: 'Oceania', score: 52, path: [[0.78, 0.58], [0.90, 0.55], [0.92, 0.70], [0.88, 0.78], [0.78, 0.75]] },
-          { name: 'Arctic', score: 22, path: [[0.20, 0.05], [0.80, 0.03], [0.82, 0.12], [0.18, 0.14]] },
-          { name: 'Antarc', score: 40, path: [[0.15, 0.90], [0.85, 0.88], [0.88, 0.97], [0.12, 0.98]] },
-        ];
-        Charts.HeatMap(mapCanvas, regions);
-      }
-
-      // Stagger correlation card reveals
-      document.querySelectorAll('.correlation-card').forEach((card, i) => {
-        card.classList.remove('revealed');
-        setTimeout(() => card.classList.add('revealed'), 500 + i * 200);
-      });
-    });
-  </script>
 </body>
 </html>

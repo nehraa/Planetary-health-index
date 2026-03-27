@@ -122,13 +122,19 @@ const Charts = (() => {
 
     // Find min/max across all datasets
     let allVals = [];
-    data.datasets.forEach(ds => allVals = allVals.concat(ds.values));
+    data.datasets.forEach(ds => {
+      allVals = allVals.concat((ds.values || []).filter(v => Number.isFinite(v)));
+    });
+    if (!allVals.length) return;
     let minVal = opts.minVal !== undefined ? opts.minVal : Math.min(...allVals);
     let maxVal = opts.maxVal !== undefined ? opts.maxVal : Math.max(...allVals);
     const range = maxVal - minVal || 1;
-    minVal -= range * 0.1;
-    maxVal += range * 0.1;
+    const padFraction = opts.padFraction !== undefined ? opts.padFraction : 0.1;
+    minVal -= range * padFraction;
+    maxVal += range * padFraction;
     const adjustedRange = maxVal - minVal;
+    const labels = data.labels || [];
+    const xDenom = Math.max((labels.length || 2) - 1, 1);
 
     // Grid lines
     const gridLines = 5;
@@ -151,13 +157,12 @@ const Charts = (() => {
     }
 
     // X-axis labels
-    const labels = data.labels;
     const step = Math.max(1, Math.floor(labels.length / 8));
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
     ctx.fillStyle = 'rgba(255,255,255,0.3)';
     for (let i = 0; i < labels.length; i += step) {
-      const x = pad.left + (i / (labels.length - 1)) * chartW;
+      const x = pad.left + (i / xDenom) * chartW;
       ctx.fillText(labels[i], x, pad.top + chartH + 8);
     }
 
@@ -166,12 +171,15 @@ const Charts = (() => {
       const vals = ds.values;
       const color = ds.color || '#ff4444';
       const points = [];
+      const startIndex = Number.isFinite(ds.startIndex) ? ds.startIndex : 0;
 
       for (let i = 0; i < vals.length; i++) {
-        const x = pad.left + (i / (vals.length - 1)) * chartW;
+        if (!Number.isFinite(vals[i])) continue;
+        const x = pad.left + ((startIndex + i) / xDenom) * chartW;
         const y = pad.top + ((maxVal - vals[i]) / adjustedRange) * chartH;
         points.push({ x, y });
       }
+      if (!points.length) return;
 
       // Area fill
       if (!ds.dashed && !ds.noFill) {
@@ -202,7 +210,7 @@ const Charts = (() => {
       ctx.setLineDash([]);
 
       // Dots on data points
-      if (!ds.dashed && points.length <= 31) {
+      if (!ds.dashed && ds.showPoints !== false && points.length <= 31) {
         points.forEach(p => {
           ctx.beginPath();
           ctx.arc(p.x, p.y, 2.5, 0, Math.PI * 2);
