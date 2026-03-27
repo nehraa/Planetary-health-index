@@ -36,14 +36,14 @@ migrations/
 ### 1. Create Database
 
 ```bash
-PGPASSWORD=mano_gateway_2026 psql -h localhost -p 5433 -U mano \
+PGPASSWORD=${DB_PASSWORD} psql -h localhost -p 5433 -U mano \
   -c "CREATE DATABASE planetary_health;"
 ```
 
 ### 2. Run Migrations
 
 ```bash
-PGPASSWORD=mano_gateway_2026 psql -h localhost -p 5433 -U mano -d planetary_health \
+PGPASSWORD=${DB_PASSWORD} psql -h localhost -p 5433 -U mano -d planetary_health \
   -f migrations/001_initial.sql
 ```
 
@@ -147,7 +147,7 @@ Environment variables:
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5433` | PostgreSQL port |
 | `DB_USER` | `mano` | PostgreSQL user |
-| `DB_PASSWORD` | `mano_gateway_2026` | PostgreSQL password |
+| `DB_PASSWORD` | *(required)* | PostgreSQL password |
 | `DB_NAME` | `planetary_health` | Database name |
 | `CORS_ORIGINS` | `http://localhost:8080` | Allowed browser origins |
 | `INGEST_API_KEY` | unset | Protects manual ingestion when set |
@@ -172,14 +172,16 @@ All logging uses `slog` (structured JSON logging). No `fmt.Print` or `log.Print`
 - `domains` metadata with `status`, `source`, `coverage`, `confidence`, and `updated_at`
 - `provenance` metadata showing the score methodology, data sources, and whether a fallback path was used
 
-## Kaggle TPU Notebook
+## Kaggle Training Notebooks
 
-The Kaggle notebook metadata for `Planetary Health Index - TPU Training` lives in [kaggle/notebooks/kernel-metadata.json](/Users/abhinavnehra/git/Planetary-health-index/kaggle/notebooks/kernel-metadata.json) and [kaggle/notebooks/planetary_health_tpu.ipynb](/Users/abhinavnehra/git/Planetary-health-index/kaggle/notebooks/planetary_health_tpu.ipynb).
+The Kaggle notebook metadata lives in `kaggle/notebooks/kernel-metadata.json` and the main training notebook is at `kaggle/notebooks/planetary_health_gpu.ipynb`.
 
-For automated Kaggle uploads, the TPU request must be present in `kernel-metadata.json`:
+For automated Kaggle uploads, GPU acceleration is enabled in `kernel-metadata.json`:
 
 ```json
-"enable_tpu": true
+"enable_gpu": true,
+"enable_tpu": false,
+"enable_internet": true
 ```
 
-The notebook itself already carries `"accelerator": "TPU"` in its notebook metadata. Both need to stay aligned; otherwise Kaggle can upload the notebook without provisioning a TPU, and training will fall back to CPU/GPU.
+The notebook metadata controls the compute environment. For GPU training, ensure `enable_gpu: true` is set. For TPU training, set `enable_tpu: true` instead.

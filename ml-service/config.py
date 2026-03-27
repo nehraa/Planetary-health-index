@@ -16,7 +16,7 @@ def _env_bool(name: str, default: bool) -> bool:
 DB_HOST = os.getenv("DB_HOST", "localhost")
 DB_PORT = int(os.getenv("DB_PORT", "5433"))
 DB_USER = os.getenv("DB_USER", "mano")
-DB_PASSWORD = os.getenv("DB_PASSWORD", "mano_gateway_2026")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "")
 DB_NAME = os.getenv("DB_NAME", "planetary_health")
 
 # Service

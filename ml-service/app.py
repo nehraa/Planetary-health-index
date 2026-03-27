@@ -56,7 +56,7 @@ async def require_service_token(request: Request, call_next):
     if not config.SERVICE_TOKEN:
         return await call_next(request)
 
-    if request.url.path in {"/livez", "/health", "/readyz", "/docs", "/openapi.json"}:
+    if request.url.path in {"/livez", "/health", "/readyz", "/docs", "/openapi.json", "/redoc"}:
         return await call_next(request)
 
     auth_header = request.headers.get("Authorization", "")

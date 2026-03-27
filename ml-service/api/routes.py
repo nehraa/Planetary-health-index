@@ -16,7 +16,6 @@ from typing import Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
-import pandas as pd
 from pydantic import BaseModel, Field
 
 import config
@@ -268,6 +267,7 @@ async def predict(request: PredictionRequest):
     try:
         series = None
         if request.history:
+            import pandas as pd
             raw = pd.DataFrame([point.model_dump() for point in request.history])
             raw["timestamp"] = pd.to_datetime(raw["timestamp"], utc=True, errors="coerce")
             raw["value"] = pd.to_numeric(raw["value"], errors="coerce")

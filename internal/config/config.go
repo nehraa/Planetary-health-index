@@ -39,7 +39,7 @@ func Load() *Config {
 			Host:     getEnv("DB_HOST", "localhost"),
 			Port:     getEnvInt("DB_PORT", 5433),
 			User:     getEnv("DB_USER", "mano"),
-			Password: getEnv("DB_PASSWORD", "mano_gateway_2026"),
+			Password: getEnv("DB_PASSWORD", ""),
 			DBName:   getEnv("DB_NAME", "planetary_health"),
 		},
 		Ingestion: IngestionConfig{
