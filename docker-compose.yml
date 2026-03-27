@@ -66,9 +66,15 @@ services:
       DB_USER: ${DB_USER:-planetary}
       DB_PASSWORD: ${DB_PASSWORD:-planetary_health_2026}
       DB_NAME: ${DB_NAME:-planetary_health}
+      ML_SERVICE_URL: http://ml:9091
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
+      INGEST_API_KEY: ${INGEST_API_KEY:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
       GIN_MODE: release
     depends_on:
       postgres:
+        condition: service_healthy
+      ml:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:9090/api/v1/health"]
@@ -90,6 +96,12 @@ services:
       DB_USER: ${DB_USER:-planetary}
       DB_PASSWORD: ${DB_PASSWORD:-planetary_health_2026}
       DB_NAME: ${DB_NAME:-planetary_health}
+      ML_SERVICE_TOKEN: ${ML_SERVICE_TOKEN:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:8080}
+      PHI_NEURAL_MODEL_ENABLED: "true"
+      PHI_REPO_ROOT: /app
+    volumes:
+      - ./kaggle/outputs:/app/kaggle/outputs:ro
     depends_on:
       postgres:
         condition: service_healthy
