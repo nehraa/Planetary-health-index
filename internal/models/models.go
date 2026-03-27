@@ -17,14 +17,34 @@ type EnvironmentalReading struct {
 
 // PlanetaryHealthScore is the composite score showing Earth's health.
 type PlanetaryHealthScore struct {
-	Overall   float64   `json:"overall"`   // 0-100 (100 = perfect health)
-	Air       float64   `json:"air"`
-	Climate   float64   `json:"climate"`
-	Fire      float64   `json:"fire"`
-	Ice       float64   `json:"ice"`
-	Ocean     float64   `json:"ocean"`
-	Timestamp time.Time `json:"timestamp"`
-	Trend     string    `json:"trend"` // "improving", "stable", "declining", "critical"
+	Overall    float64                `json:"overall"` // 0-100 (100 = perfect health)
+	Air        float64                `json:"air"`
+	Climate    float64                `json:"climate"`
+	Fire       float64                `json:"fire"`
+	Ice        float64                `json:"ice"`
+	Ocean      float64                `json:"ocean"`
+	Timestamp  time.Time              `json:"timestamp"`
+	Trend      string                 `json:"trend"` // "improving", "stable", "declining", "critical"
+	Domains    map[string]ScoreDomain `json:"domains,omitempty"`
+	Provenance *ScoreProvenance       `json:"provenance,omitempty"`
+}
+
+type ScoreDomain struct {
+	Score      float64    `json:"score"`
+	Status     string     `json:"status,omitempty"`
+	Source     string     `json:"source,omitempty"`
+	Coverage   string     `json:"coverage,omitempty"`
+	Confidence float64    `json:"confidence,omitempty"`
+	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	Notes      string     `json:"notes,omitempty"`
+}
+
+type ScoreProvenance struct {
+	Methodology string   `json:"methodology,omitempty"`
+	GeneratedBy string   `json:"generated_by,omitempty"`
+	DataSources []string `json:"data_sources,omitempty"`
+	FallbackUsed bool    `json:"fallback_used,omitempty"`
+	ArtifactID  string   `json:"artifact_id,omitempty"`
 }
 
 // Anomaly is a detected statistical anomaly in environmental data.
