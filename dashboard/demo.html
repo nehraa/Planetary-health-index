@@ -138,7 +138,7 @@
       <div class="region-panel" id="region-panel">
         <div class="region-panel-header">
           <span class="region-panel-name" id="region-name">—</span>
-          <button class="region-panel-close" onclick="document.getElementById('region-panel').classList.remove('active')">✕</button>
+          <button class="region-panel-close" aria-label="Close region panel" onclick="document.getElementById('region-panel').classList.remove('active')">✕</button>
         </div>
         <div class="region-stats">
           <div class="region-stat">
@@ -280,8 +280,8 @@
   <!-- FLOATING CONTROLS              -->
   <!-- ============================== -->
   <div class="notification-toggle">
-    <button class="notif-btn" id="sound-toggle" title="Toggle alert sound">🔊</button>
-    <button class="notif-btn" id="alert-badge" title="Alerts" style="display:none">⚠</button>
+    <button class="notif-btn" id="sound-toggle" aria-label="Toggle alert sound" title="Toggle alert sound">🔊</button>
+    <button class="notif-btn" id="alert-badge" aria-label="View alerts" title="Alerts" style="display:none">⚠</button>
   </div>
 
   <!-- ============================== -->
