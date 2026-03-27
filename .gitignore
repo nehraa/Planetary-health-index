@@ -59,3 +59,5 @@ kaggle/api/kaggle.json
 *.sock
 tmp/
 temp/
+.venv-ml/
+kaggle/outputs/
