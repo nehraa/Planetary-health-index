@@ -24,7 +24,9 @@ are written back to the database for the dashboard to display.
 | POST   | `/analyze/correlations`  | Pairwise metric correlations       |
 | POST   | `/predict`               | 30-day Holt-Winters forecast       |
 | POST   | `/calculate/score`       | Planetary Health Index (0-100)     |
-| GET    | `/health`                | Service health check               |
+| GET    | `/health`                | Backward-compatible readiness      |
+| GET    | `/livez`                 | Service liveness                   |
+| GET    | `/readyz`                | Dependency-aware readiness         |
 | GET    | `/insights`              | Dashboard insights summary         |
 
 ## ML Approach
@@ -86,6 +88,9 @@ pip install -r requirements.txt
 uvicorn app:app --host 0.0.0.0 --port 9091
 ```
 
+If `ML_SERVICE_TOKEN` is set, callers must send `Authorization: Bearer <token>`
+for all non-health endpoints.
+
 ## Dependencies
 
 | Package         | Purpose                                |
@@ -107,3 +112,11 @@ Connects to the same PostgreSQL as the Go backend:
 - Database: `planetary_health`
 - Tables read: `environmental_readings`
 - Tables written: `anomalies`, `correlations`, `planetary_health_scores`
+
+## Prediction Provenance
+
+`POST /predict` now returns `model_type`, `source_family`, `artifact_id`, and
+`fallback_used` so the caller can distinguish neural, statistical, and fallback
+paths. When neural serving is enabled, the runtime expects the artifact folder
+to include both `planetary_health_long_run_summary.json` and
+`source_inventory.json`.

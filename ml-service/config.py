@@ -1,23 +1,58 @@
-# Planetary Health Index - ML Service Configuration
+"""Planetary Health Index - ML Service configuration."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 # Database
-DB_HOST = "localhost"
-DB_PORT = 5433
-DB_USER = "mano"
-DB_PASSWORD = "mano_gateway_2026"
-DB_NAME = "planetary_health"
+DB_HOST = os.getenv("DB_HOST", "localhost")
+DB_PORT = int(os.getenv("DB_PORT", "5433"))
+DB_USER = os.getenv("DB_USER", "mano")
+DB_PASSWORD = os.getenv("DB_PASSWORD", "mano_gateway_2026")
+DB_NAME = os.getenv("DB_NAME", "planetary_health")
 
 # Service
-SERVICE_PORT = 9091
-SERVICE_HOST = "0.0.0.0"
+SERVICE_PORT = int(os.getenv("SERVICE_PORT", "9091"))
+SERVICE_HOST = os.getenv("SERVICE_HOST", "0.0.0.0")
+SERVICE_TOKEN = os.getenv("ML_SERVICE_TOKEN", "").strip()
+
+_cors_origins = os.getenv("CORS_ORIGINS", "http://localhost:8080").strip()
+if not _cors_origins:
+    CORS_ORIGINS = ["http://localhost:8080"]
+elif _cors_origins == "*":
+    CORS_ORIGINS = ["*"]
+else:
+    CORS_ORIGINS = [item.strip() for item in _cors_origins.split(",") if item.strip()]
 
 # Anomaly Detection
-ANOMALY_WINDOW_DAYS = 30
-ANOMALY_Z_THRESHOLD = 2.0
-SPIKE_THRESHOLD = 1.5
+ANOMALY_WINDOW_DAYS = int(os.getenv("ANOMALY_WINDOW_DAYS", "30"))
+ANOMALY_Z_THRESHOLD = float(os.getenv("ANOMALY_Z_THRESHOLD", "2.0"))
+SPIKE_THRESHOLD = float(os.getenv("SPIKE_THRESHOLD", "1.5"))
 
 # Prediction
-PREDICTION_DAYS = 30
+PREDICTION_DAYS = int(os.getenv("PREDICTION_DAYS", "30"))
+_default_repo_root = Path(__file__).resolve().parent.parent
+if not (_default_repo_root / "kaggle").exists():
+    candidate_repo_root = Path(__file__).resolve().parent
+    if (candidate_repo_root / "kaggle").exists():
+        _default_repo_root = candidate_repo_root
+REPO_ROOT = Path(os.getenv("PHI_REPO_ROOT", str(_default_repo_root))).expanduser()
+NEURAL_MODEL_ENABLED = _env_bool("PHI_NEURAL_MODEL_ENABLED", True)
+NEURAL_MODEL_PATH = os.getenv("PHI_NEURAL_MODEL_PATH", "").strip()
+NEURAL_MODEL_PREFERENCE = os.getenv("PHI_NEURAL_MODEL_PREFERENCE", "best").strip().lower()
+NEURAL_MODEL_RETRY_SECONDS = int(os.getenv("PHI_NEURAL_MODEL_RETRY_SECONDS", "60"))
+NEURAL_SEQUENCE_LENGTH = int(os.getenv("PHI_NEURAL_SEQUENCE_LENGTH", "32"))
+NEURAL_MAX_FEATURES = int(os.getenv("PHI_NEURAL_MAX_FEATURES", "24"))
+NEURAL_MIN_HISTORY = int(os.getenv("PHI_NEURAL_MIN_HISTORY", "32"))
+NEURAL_REQUIRE_MANIFEST = _env_bool("PHI_NEURAL_REQUIRE_MANIFEST", True)
 
 # Health Score Weights
 HEALTH_WEIGHTS = {

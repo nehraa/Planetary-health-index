@@ -15,6 +15,8 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import JSONResponse
+import pandas as pd
 from pydantic import BaseModel, Field
 
 import config
@@ -56,12 +58,22 @@ class CorrelationRequest(BaseModel):
     include_lag: bool = Field(default=False, description="Also compute lag correlations")
 
 
+class PredictionHistoryPoint(BaseModel):
+    """Single history point passed directly to the predictor."""
+    timestamp: datetime = Field(..., description="ISO-8601 timestamp")
+    value: float = Field(..., description="Observed value at the timestamp")
+
+
 class PredictionRequest(BaseModel):
     """Request body for time-series prediction."""
     metric: str = Field(..., description="Metric to forecast")
     region: str = Field(default="global", description="Region to analyze")
     days: int = Field(default=30, description="Prediction horizon in days")
     threshold: Optional[float] = Field(default=None, description="Optional threshold for projection")
+    history: Optional[list[PredictionHistoryPoint]] = Field(
+        default=None,
+        description="Optional raw history series [{'timestamp': iso8601, 'value': number}]",
+    )
 
 
 class ScoreRequest(BaseModel):
@@ -254,37 +266,62 @@ async def predict(request: PredictionRequest):
     will reach a threshold.
     """
     try:
-        # Fetch historical data (need enough for training)
-        end = datetime.utcnow()
-        start = end - timedelta(days=180)  # 6 months of history
+        series = None
+        if request.history:
+            raw = pd.DataFrame([point.model_dump() for point in request.history])
+            raw["timestamp"] = pd.to_datetime(raw["timestamp"], utc=True, errors="coerce")
+            raw["value"] = pd.to_numeric(raw["value"], errors="coerce")
+            raw = raw.dropna(subset=["timestamp", "value"]).sort_values("timestamp")
 
-        data = db.fetch_readings(
-            metric=request.metric,
-            region=request.region,
-            start=start,
-            end=end,
-        )
+            if raw.empty:
+                return {
+                    "metric": request.metric,
+                    "region": request.region,
+                    "message": "No valid history values were provided",
+                    "prediction": None,
+                }
 
-        if data.empty:
-            return {
-                "metric": request.metric,
-                "region": request.region,
-                "message": "No data available for prediction",
-                "prediction": None,
-            }
+            daily = (
+                raw.set_index("timestamp")[["value"]]
+                .resample("D")
+                .mean()
+                .interpolate(method="time", limit_direction="both")
+                .reset_index()
+            )
+            series = daily.set_index("timestamp")["value"]
+        else:
+            # Fetch historical data (need enough for training)
+            end = datetime.utcnow()
+            start = end - timedelta(days=180)  # 6 months of history
 
-        # Resample to daily and create series
-        from utils.stats import resample_daily
-        daily = resample_daily(data)
-        if daily.empty or len(daily) < 14:
-            return {
-                "metric": request.metric,
-                "region": request.region,
-                "message": f"Insufficient daily data ({len(daily)} points, need 14+)",
-                "prediction": None,
-            }
+            data = db.fetch_readings(
+                metric=request.metric,
+                region=request.region,
+                start=start,
+                end=end,
+            )
 
-        series = daily.set_index("timestamp")["value"]
+            if data.empty:
+                return {
+                    "metric": request.metric,
+                    "region": request.region,
+                    "message": "No data available for prediction",
+                    "prediction": None,
+                }
+
+            # Resample to daily and create series
+            from utils.stats import resample_daily
+
+            daily = resample_daily(data)
+            if daily.empty:
+                return {
+                    "metric": request.metric,
+                    "region": request.region,
+                    "message": "No daily data available for prediction",
+                    "prediction": None,
+                }
+
+            series = daily.set_index("timestamp")["value"]
 
         # Run prediction
         result = _predictor.predict_30day(series, metric=request.metric, days=request.days)
@@ -385,29 +422,67 @@ async def calculate_score(request: ScoreRequest = None):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.get("/health")
-async def health():
-    """Service health check."""
+@router.get("/livez")
+async def livez():
+    """Service liveness check."""
+    return {
+        "status": "live",
+        "service": "ml-service",
+        "version": "1.0.0",
+    }
+
+
+@router.get("/readyz")
+async def readyz():
+    """Dependency-aware readiness check."""
+    predictor_status = _predictor.runtime_status()
+    dependencies = []
+    ready = True
     try:
-        # Test database connection
         with db.get_cursor() as cur:
             cur.execute("SELECT 1")
-        db_status = "connected"
+        db_status = "ready"
     except Exception as e:
         db_status = f"error: {e}"
+        ready = False
 
-    return {
-        "status": "healthy",
+    dependencies.append({"name": "postgres", "status": db_status, "required": True})
+    dependencies.append(
+        {
+            "name": "neural-artifact",
+            "status": (
+                "ready"
+                if predictor_status["artifact_present"] and (
+                    predictor_status["manifest_present"] or not predictor_status["manifest_required"]
+                )
+                else "degraded"
+            ),
+            "required": False,
+            "details": predictor_status,
+        }
+    )
+
+    payload = {
+        "status": "ready" if ready else "degraded",
         "service": "ml-service",
         "version": "1.0.0",
         "database": db_status,
+        "dependencies": dependencies,
         "models": {
             "anomaly_detector": "active",
             "correlation_engine": "active",
             "predictor": "active",
             "health_calculator": "active",
         },
+        "predictor_runtime": predictor_status,
     }
+    return JSONResponse(status_code=200 if ready else 503, content=payload)
+
+
+@router.get("/health")
+async def health():
+    """Backward-compatible health endpoint with readiness semantics."""
+    return await readyz()
 
 
 @router.get("/insights")
