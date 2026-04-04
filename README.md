@@ -7,19 +7,22 @@ A provenance-aware planetary monitoring stack for showing what current environme
 ```
 cmd/
 ├── server/main.go       — Gin HTTP API server (port 9090)
-└── ingester/main.go     — Standalone data ingestion binary
+├── ingester/main.go     — Standalone data ingestion binary
+└── cityctl/main.go      — City management CLI tool
 
 internal/
 ├── config/              — Environment-based configuration
 ├── models/              — Data models (readings, scores, anomalies, correlations)
 ├── database/            — PostgreSQL connection + queries
+├── geo/                 — Geospatial services (elevation, city data)
 ├── ingestion/           — API fetchers for each data source
 ├── anomaly/             — Statistical anomaly detection (Z-score)
 ├── correlation/         — Pearson correlation engine
 └── api/                 — REST handlers + WebSocket hub
 
 migrations/
-└── 001_initial.sql      — PostgreSQL schema
+├── 001_initial.sql      — PostgreSQL schema
+└── 002_cities.sql       — Cities table + initial dataset
 ```
 
 ## Data Sources (All Free, No API Keys)
@@ -45,6 +48,9 @@ PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary \
 ```bash
 PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary -d planetary_health \
   -f migrations/001_initial.sql
+
+PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary -d planetary_health \
+  -f migrations/002_cities.sql
 ```
 
 ### 3. Build
@@ -199,3 +205,54 @@ For automated Kaggle uploads, the TPU request must be present in `kernel-metadat
 ```
 
 The notebook itself already carries `"accelerator": "TPU"` in its notebook metadata. Both need to stay aligned; otherwise Kaggle can upload the notebook without provisioning a TPU, and training will fall back to CPU/GPU.
+
+## City Management
+
+The project includes 60+ cities with geographic and exposure data. Use `cityctl` to manage the city database.
+
+### List Cities
+
+```bash
+go run cmd/cityctl/main.go -list
+```
+
+### Add a City
+
+```bash
+go run cmd/cityctl/main.go -add "singapore:Singapore:Singapore:1.3521:103.8198"
+```
+
+### Update Elevation Data
+
+Fetch real elevation data from OpenTopoData API:
+
+```bash
+# Update specific city
+go run cmd/cityctl/main.go -update-elevation miami
+
+# Batch update all cities missing elevation
+go run cmd/cityctl/main.go -batch-update-elevations
+
+# Refresh all city data
+go run cmd/cityctl/main.go -refresh
+```
+
+### City Data Sources
+
+- **Elevation**: OpenTopoData API (ASTER 30m DEM, free, no API key)
+- **Coordinates**: Manual curation + OpenStreetMap Nominatim (future)
+- **Population**: Manual curation (future: World Bank API)
+- **Exposure context**: Curated flags (coastal, river_delta, wildland_edge)
+
+The system caches elevation data for 7 days to minimize API calls.
+
+### Included Cities (60+)
+
+Cities are categorized by risk exposure:
+- **Coastal megacities**: Tokyo, Shanghai, Mumbai, Jakarta, Manila, Lagos
+- **Low-lying deltas**: Amsterdam, Rotterdam, Venice, New Orleans, Bangkok
+- **Fire-prone**: Los Angeles, Sydney, Athens, Cape Town, Perth
+- **Heat-vulnerable**: Phoenix, Dubai, Riyadh, Baghdad, Delhi, Cairo
+- **Hurricane/typhoon zones**: Miami, Tampa, Hong Kong, Taipei, Havana
+- **Pacific coastal**: Vancouver, Seattle, San Francisco, Lima, Wellington
+

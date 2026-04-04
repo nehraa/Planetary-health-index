@@ -142,17 +142,43 @@ var cityScenarioHazards = []scenarioHazardCategory{
 	{Key: "landslides", Label: "landslide pressure", EONETID: "landslides", RadiusKM: 350, DecayKM: 160},
 }
 
-func scenarioCityConfigs() []scenarioCityConfig {
-	return []scenarioCityConfig{
-		{ID: "miami", Name: "Miami", Country: "United States", Lat: 25.7617, Lon: -80.1918, ElevationM: 2, PopulationMillions: 6.1, Coastal: true, RiverDelta: false, WildlandEdge: false, SlopeExposure: 0.05, HeatVulnerability: 0.58},
-		{ID: "new-york", Name: "New York City", Country: "United States", Lat: 40.7128, Lon: -74.0060, ElevationM: 10, PopulationMillions: 19.6, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.08, HeatVulnerability: 0.4},
-		{ID: "jakarta", Name: "Jakarta", Country: "Indonesia", Lat: -6.2088, Lon: 106.8456, ElevationM: 8, PopulationMillions: 10.6, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.1, HeatVulnerability: 0.78},
-		{ID: "mumbai", Name: "Mumbai", Country: "India", Lat: 19.0760, Lon: 72.8777, ElevationM: 14, PopulationMillions: 20.4, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.1, HeatVulnerability: 0.85},
-		{ID: "lagos", Name: "Lagos", Country: "Nigeria", Lat: 6.5244, Lon: 3.3792, ElevationM: 15, PopulationMillions: 15.3, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.06, HeatVulnerability: 0.84},
-		{ID: "dhaka", Name: "Dhaka", Country: "Bangladesh", Lat: 23.8103, Lon: 90.4125, ElevationM: 4, PopulationMillions: 10.2, Coastal: false, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.04, HeatVulnerability: 0.88},
-		{ID: "sydney", Name: "Sydney", Country: "Australia", Lat: -33.8688, Lon: 151.2093, ElevationM: 58, PopulationMillions: 5.3, Coastal: true, RiverDelta: false, WildlandEdge: true, SlopeExposure: 0.18, HeatVulnerability: 0.36},
-		{ID: "phoenix", Name: "Phoenix", Country: "United States", Lat: 33.4484, Lon: -112.0740, ElevationM: 331, PopulationMillions: 5.0, Coastal: false, RiverDelta: false, WildlandEdge: true, SlopeExposure: 0.04, HeatVulnerability: 0.94},
+func (h *Handler) scenarioCityConfigs() ([]scenarioCityConfig, error) {
+	dbCities, err := h.db.GetAllCities()
+	if err != nil {
+		return nil, fmt.Errorf("fetch cities from database: %w", err)
 	}
+
+	// Convert database cities to scenario configs
+	configs := make([]scenarioCityConfig, len(dbCities))
+	for i, c := range dbCities {
+		configs[i] = scenarioCityConfig{
+			ID:                 c.ID,
+			Name:               c.Name,
+			Country:            c.Country,
+			Lat:                c.Latitude,
+			Lon:                c.Longitude,
+			ElevationM:         c.ElevationM,
+			PopulationMillions: c.PopulationMillions,
+			Coastal:            c.Coastal,
+			RiverDelta:         c.RiverDelta,
+			WildlandEdge:       c.WildlandEdge,
+			SlopeExposure:      c.SlopeExposure,
+			HeatVulnerability:  c.HeatVulnerability,
+		}
+	}
+
+	// Fallback to hardcoded cities if database is empty (development mode)
+	if len(configs) == 0 {
+		h.log.Warn("no cities in database, using fallback hardcoded cities")
+		return []scenarioCityConfig{
+			{ID: "miami", Name: "Miami", Country: "United States", Lat: 25.7617, Lon: -80.1918, ElevationM: 2, PopulationMillions: 6.1, Coastal: true, RiverDelta: false, WildlandEdge: false, SlopeExposure: 0.05, HeatVulnerability: 0.58},
+			{ID: "new-york", Name: "New York City", Country: "United States", Lat: 40.7128, Lon: -74.0060, ElevationM: 10, PopulationMillions: 19.6, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.08, HeatVulnerability: 0.4},
+			{ID: "jakarta", Name: "Jakarta", Country: "Indonesia", Lat: -6.2088, Lon: 106.8456, ElevationM: 8, PopulationMillions: 10.6, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.1, HeatVulnerability: 0.78},
+			{ID: "mumbai", Name: "Mumbai", Country: "India", Lat: 19.0760, Lon: 72.8777, ElevationM: 14, PopulationMillions: 20.4, Coastal: true, RiverDelta: true, WildlandEdge: false, SlopeExposure: 0.1, HeatVulnerability: 0.85},
+		}, nil
+	}
+
+	return configs, nil
 }
 
 func (h *Handler) GetCityScenarios(c *gin.Context) {
@@ -206,12 +232,16 @@ func (h *Handler) buildCityScenarioPayload(years int) (*cityScenarioPayload, err
 		return nil, err
 	}
 
-	cities := scenarioCityConfigs()
-	cards := make([]cityScenarioCard, len(cities))
-	errCh := make(chan error, len(cities))
+	citiesConfig, err := h.scenarioCityConfigs()
+	if err != nil {
+		return nil, err
+	}
+
+	cards := make([]cityScenarioCard, len(citiesConfig))
+	errCh := make(chan error, len(citiesConfig))
 	var wg sync.WaitGroup
 
-	for idx, city := range cities {
+	for idx, city := range citiesConfig {
 		wg.Add(1)
 		go func(idx int, city scenarioCityConfig) {
 			defer wg.Done()
@@ -258,7 +288,7 @@ func (h *Handler) buildCityScenarioPayload(years int) (*cityScenarioPayload, err
 			"open_meteo_air_quality",
 			"open_meteo_weather",
 			"nasa_eonet",
-			"curated_city_elevation_and_exposure_context",
+			"database_city_context",
 		},
 		Cities: cards,
 	}, nil

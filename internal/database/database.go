@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/planetary-health-index/planetary-health/internal/config"
+	"github.com/planetary-health-index/planetary-health/internal/geo"
 	"github.com/planetary-health-index/planetary-health/internal/models"
 
 	_ "github.com/lib/pq"
@@ -456,4 +457,136 @@ func (db *DB) CleanOldReadings(olderThanDays int) (int64, error) {
 		return 0, err
 	}
 	return result.RowsAffected()
+}
+
+// --- City Operations ---
+
+// City represents a city in the database
+type City struct {
+	ID                 string
+	Name               string
+	Country            string
+	Latitude           float64
+	Longitude          float64
+	ElevationM         float64
+	PopulationMillions float64
+	Coastal            bool
+	RiverDelta         bool
+	WildlandEdge       bool
+	SlopeExposure      float64
+	HeatVulnerability  float64
+	DataSource         string
+	UpdatedAt          time.Time
+}
+
+// GetAllCities returns all cities from the database
+func (db *DB) GetAllCities() ([]City, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	rows, err := db.conn.QueryContext(ctx, `
+		SELECT id, name, country, latitude, longitude, elevation_m, population_millions,
+		       coastal, river_delta, wildland_edge, slope_exposure, heat_vulnerability,
+		       data_source, updated_at
+		FROM cities
+		ORDER BY name
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("query cities: %w", err)
+	}
+	defer rows.Close()
+
+	var cities []City
+	for rows.Next() {
+		var c City
+		if err := rows.Scan(&c.ID, &c.Name, &c.Country, &c.Latitude, &c.Longitude,
+			&c.ElevationM, &c.PopulationMillions, &c.Coastal, &c.RiverDelta,
+			&c.WildlandEdge, &c.SlopeExposure, &c.HeatVulnerability,
+			&c.DataSource, &c.UpdatedAt); err != nil {
+			continue
+		}
+		cities = append(cities, c)
+	}
+	return cities, rows.Err()
+}
+
+// GetCity returns a specific city by ID
+func (db *DB) GetCity(id string) (*City, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	row := db.conn.QueryRowContext(ctx, `
+		SELECT id, name, country, latitude, longitude, elevation_m, population_millions,
+		       coastal, river_delta, wildland_edge, slope_exposure, heat_vulnerability,
+		       data_source, updated_at
+		FROM cities
+		WHERE id = $1
+	`, id)
+
+	var c City
+	err := row.Scan(&c.ID, &c.Name, &c.Country, &c.Latitude, &c.Longitude,
+		&c.ElevationM, &c.PopulationMillions, &c.Coastal, &c.RiverDelta,
+		&c.WildlandEdge, &c.SlopeExposure, &c.HeatVulnerability,
+		&c.DataSource, &c.UpdatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("scan city: %w", err)
+	}
+	return &c, nil
+}
+
+// UpsertCity inserts or updates a city
+func (db *DB) UpsertCity(city City) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := db.conn.ExecContext(ctx, `
+		INSERT INTO cities (id, name, country, latitude, longitude, elevation_m, population_millions,
+		                    coastal, river_delta, wildland_edge, slope_exposure, heat_vulnerability,
+		                    data_source, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW())
+		ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			country = EXCLUDED.country,
+			latitude = EXCLUDED.latitude,
+			longitude = EXCLUDED.longitude,
+			elevation_m = EXCLUDED.elevation_m,
+			population_millions = EXCLUDED.population_millions,
+			coastal = EXCLUDED.coastal,
+			river_delta = EXCLUDED.river_delta,
+			wildland_edge = EXCLUDED.wildland_edge,
+			slope_exposure = EXCLUDED.slope_exposure,
+			heat_vulnerability = EXCLUDED.heat_vulnerability,
+			data_source = EXCLUDED.data_source,
+			updated_at = NOW()
+	`, city.ID, city.Name, city.Country, city.Latitude, city.Longitude,
+		city.ElevationM, city.PopulationMillions, city.Coastal, city.RiverDelta,
+		city.WildlandEdge, city.SlopeExposure, city.HeatVulnerability, city.DataSource)
+
+	if err != nil {
+		return fmt.Errorf("upsert city: %w", err)
+	}
+	return nil
+}
+
+// UpdateCityElevation updates the elevation for a city
+func (db *DB) UpdateCityElevation(id string, elevationM float64) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := db.conn.ExecContext(ctx, `
+		UPDATE cities SET elevation_m = $1, updated_at = NOW() WHERE id = $2
+	`, elevationM, id)
+
+	if err != nil {
+		return fmt.Errorf("update city elevation: %w", err)
+	}
+	return nil
+}
+
+// ToGeoPoint converts a City to a geo.Point
+func (c *City) ToGeoPoint() geo.Point {
+	return geo.Point{Lat: c.Latitude, Lon: c.Longitude}
 }
