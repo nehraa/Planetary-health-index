@@ -18,6 +18,8 @@ const App = (() => {
   let wsRetryTimer = null;
   let refreshTimer = null;
   let regionState = [];
+  let currentScenarioYears = 10;
+  let scenarioSliderTimer = null;
 
   // --- API Client ---
 
@@ -105,6 +107,11 @@ const App = (() => {
   /** GET /api/v1/records */
   async function fetchRecords() {
     return unwrapApiData(await apiGet('/records'));
+  }
+
+  /** GET /api/v1/scenarios/cities?years=N */
+  async function fetchCityScenarios(years = 10) {
+    return unwrapApiData(await apiGet('/scenarios/cities', { years }));
   }
 
   // --- WebSocket ---
@@ -421,6 +428,110 @@ const App = (() => {
     }
   }
 
+  async function loadCityScenarios(years = currentScenarioYears) {
+    currentScenarioYears = years;
+    updateCityScenarioYears(currentScenarioYears);
+
+    try {
+      const data = await fetchCityScenarios(years);
+      renderCityScenarios(data);
+    } catch (e) {
+      console.warn('[PHI] Failed to load city scenarios:', e);
+      renderCityScenarioError('City risk scenarios are unavailable right now.');
+    }
+  }
+
+  function renderCityScenarios(data) {
+    const grid = document.getElementById('city-risk-grid');
+    const badge = document.getElementById('city-scenario-badge');
+    const copy = document.getElementById('city-scenario-copy');
+    const caveat = document.getElementById('city-scenario-caveat');
+
+    if (badge) {
+      badge.textContent = `${Number(data.years || currentScenarioYears)}Y`;
+    }
+    if (copy) {
+      copy.textContent = "If today's pressure holds, these cities show the strongest projected relative exposure over the selected horizon.";
+    }
+    if (caveat) {
+      caveat.textContent = data.caveat || 'Relative risk only. Not a calibrated probability.';
+    }
+    if (!grid) return;
+
+    const cities = Array.isArray(data && data.cities) ? data.cities : [];
+    if (!cities.length) {
+      grid.innerHTML = `<div class="status-empty">No city scenarios are available for the selected horizon.</div>`;
+      return;
+    }
+
+    grid.innerHTML = cities.map((city) => {
+      const drivers = Array.isArray(city.drivers) ? city.drivers : [];
+      const notes = Array.isArray(city.notes) ? city.notes : [];
+      const exposure = city.exposure || {};
+
+      return `
+        <article class="city-risk-item risk-${riskTone(city.risk_score)}">
+          <div class="city-risk-top">
+            <div>
+              <div class="city-risk-name">${escapeHtml(city.name || 'Unknown City')}</div>
+              <div class="city-risk-meta">
+                ${escapeHtml(city.country || '')}
+                · elevation ${formatCompactNumber(city.elevation_m, 0)}m
+                · metro ${formatPopulation(city.population_millions)}
+              </div>
+            </div>
+            <div class="city-risk-score-block">
+              <div class="city-risk-score">${formatCompactNumber(city.risk_score, 0)}</div>
+              <div class="city-risk-level">${escapeHtml(city.risk_level || 'watch')}</div>
+            </div>
+          </div>
+
+          <div class="city-risk-status">
+            <span>${escapeHtml(city.data_status || 'observed + modeled')}</span>
+            <span>confidence ${Math.round(Number(city.confidence || 0) * 100)}%</span>
+            <span>${escapeHtml(String(city.horizon_years || currentScenarioYears))}Y horizon</span>
+          </div>
+
+          <p class="city-risk-summary">${escapeHtml(city.summary || '')}</p>
+
+          <div class="city-risk-driver-row">
+            ${drivers.map((driver) => `
+              <div class="city-risk-driver">
+                <span>${escapeHtml(driver.label || driver.key || 'Driver')}</span>
+                <strong>${formatCompactNumber(driver.score, 0)}</strong>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="city-risk-exposure">
+            ${renderExposurePill('Air', exposure.air)}
+            ${renderExposurePill('Heat', exposure.heat)}
+            ${renderExposurePill('Flood', exposure.flood)}
+            ${renderExposurePill('Fire', exposure.fire)}
+            ${renderExposurePill('Storm', exposure.storm)}
+            ${renderExposurePill('Sea', exposure.sea_level)}
+          </div>
+
+          <p class="city-risk-impact">${escapeHtml(city.why_it_matters || '')}</p>
+
+          <div class="city-risk-notes">
+            ${notes.slice(0, 2).map((note) => `<span>${escapeHtml(note)}</span>`).join('')}
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
+
+  function renderCityScenarioError(message) {
+    const grid = document.getElementById('city-risk-grid');
+    const caveat = document.getElementById('city-scenario-caveat');
+    if (caveat) {
+      caveat.textContent = 'Relative risk only. Not a calibrated probability.';
+    }
+    if (!grid) return;
+    grid.innerHTML = `<div class="status-empty">${escapeHtml(message)}</div>`;
+  }
+
   function renderChart(data) {
     const canvas = document.getElementById('trend-chart');
     if (!canvas) return;
@@ -449,7 +560,7 @@ const App = (() => {
 
     if (forecast.length > 1) {
       datasets.push({
-        label: data.model_type && data.model_type.startsWith('neural') ? 'Neural Forecast' : 'Forecast',
+        label: data.model_type && data.model_type.startsWith('neural') ? 'Neural Projection' : 'Risk Projection',
         values: forecast,
         color: '#ff744f',
         noFill: true,
@@ -534,6 +645,7 @@ const App = (() => {
 
     loadChart(currentMetric);
     loadRegionMap();
+    loadCityScenarios(currentScenarioYears);
 
     try {
       const correlations = await fetchCorrelations();
@@ -706,7 +818,7 @@ const App = (() => {
       items.push(`
         <div class="chart-legend-item">
           <div class="chart-legend-line" style="background:#ff744f"></div>
-          ${escapeHtml(data.model_type && data.model_type.startsWith('neural') ? 'Neural Forecast' : 'Forecast')}
+          ${escapeHtml(data.model_type && data.model_type.startsWith('neural') ? 'Neural Projection' : 'Risk Projection')}
         </div>
       `);
     } else if (data.comparison) {
@@ -736,6 +848,16 @@ const App = (() => {
         <div class="chart-legend-item">
           <div class="chart-legend-line" style="background:rgba(255,116,79,0.35)"></div>
           ${escapeHtml(extra.join(' · '))}
+        </div>
+      `);
+    }
+
+    const impactCopy = describeTrendImpact(data);
+    if (impactCopy) {
+      items.push(`
+        <div class="chart-legend-item">
+          <div class="chart-legend-line" style="background:rgba(255,255,255,0.12)"></div>
+          ${escapeHtml(impactCopy)}
         </div>
       `);
     }
@@ -850,11 +972,100 @@ const App = (() => {
     }
   }
 
+  function renderExposurePill(label, value) {
+    return `
+      <div class="city-risk-pill">
+        <span>${escapeHtml(label)}</span>
+        <strong>${formatCompactNumber(value, 0)}</strong>
+      </div>
+    `;
+  }
+
+  function riskTone(score) {
+    const numeric = Number(score);
+    if (numeric >= 80) return 'very-high';
+    if (numeric >= 65) return 'high';
+    if (numeric >= 50) return 'elevated';
+    if (numeric >= 35) return 'watch';
+    return 'guarded';
+  }
+
+  function formatPopulation(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric) || numeric <= 0) return 'pop unavailable';
+    return `${numeric.toFixed(1)}M`;
+  }
+
+  function formatCompactNumber(value, digits = 0) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) return '—';
+    return numeric.toFixed(digits);
+  }
+
+  function updateCityScenarioYears(years) {
+    const label = document.getElementById('city-scenario-years');
+    const range = document.getElementById('city-scenario-range');
+    if (label) {
+      label.textContent = `${years} Years`;
+    }
+    if (range && Number(range.value) !== Number(years)) {
+      range.value = years;
+    }
+  }
+
+  function initCityScenarioRange() {
+    const range = document.getElementById('city-scenario-range');
+    if (!range) return;
+
+    updateCityScenarioYears(currentScenarioYears);
+    range.addEventListener('input', () => {
+      currentScenarioYears = Number(range.value) || 10;
+      updateCityScenarioYears(currentScenarioYears);
+      clearTimeout(scenarioSliderTimer);
+      scenarioSliderTimer = setTimeout(() => loadCityScenarios(currentScenarioYears), 120);
+    });
+  }
+
+  function describeTrendImpact(data) {
+    const metric = String((data && (data.display_metric || data.metric)) || '').toLowerCase();
+    if (!metric) return '';
+
+    if (metric.includes('air') || metric.includes('aqi') || metric.includes('pm')) {
+      return 'If this trajectory holds, more people face unhealthy air days, respiratory stress, and lost safe outdoor time.';
+    }
+    if (metric.includes('temperature')) {
+      return 'If this trajectory holds, heat stress, crop pressure, and water demand rise across already exposed regions.';
+    }
+    if (metric.includes('co2')) {
+      return 'If this trajectory holds, long-run warming pressure increases, locking in higher sea-level, heat, and ecosystem risk.';
+    }
+    if (metric.includes('fire')) {
+      return 'If this trajectory holds, communities near fire-prone regions face higher smoke exposure, land loss, and disruption risk.';
+    }
+    if (metric.includes('flood')) {
+      return 'If this trajectory holds, more places face repeat inundation, infrastructure damage, and displacement pressure.';
+    }
+    if (metric.includes('storm')) {
+      return 'If this trajectory holds, storm exposure rises, with higher odds of damage, outages, and forced evacuation.';
+    }
+    if (metric.includes('drought')) {
+      return 'If this trajectory holds, water stress intensifies and agriculture and food security become more fragile.';
+    }
+    if (metric.includes('earthquake') || metric.includes('landslide')) {
+      return 'These events are not deterministic forecasts; the projection reflects recent hazard pressure, not a precise future event claim.';
+    }
+    if (metric.includes('ice')) {
+      return 'If this trajectory holds, the planetary buffer shrinks further and downstream ocean and climate risks accelerate.';
+    }
+    return 'Projected risk shows what continued pressure could look like if recent conditions persist; it is not a deterministic outcome.';
+  }
+
   // --- Public Init ---
 
   function init() {
     startClock();
     initChartTabs();
+    initCityScenarioRange();
     initMapClick();
 
     // Load initial data
@@ -867,7 +1078,7 @@ const App = (() => {
     refreshTimer = setInterval(loadDashboard, REFRESH_INTERVAL);
   }
 
-  return { init, loadDashboard, loadChart, fetchHealthScore, fetchAnomalies, fetchTrends, fetchRegions, fetchCorrelations, connectWebSocket };
+  return { init, loadDashboard, loadChart, fetchHealthScore, fetchAnomalies, fetchTrends, fetchRegions, fetchCorrelations, fetchCityScenarios, connectWebSocket };
 })();
 
 // Start when DOM is ready

@@ -56,6 +56,7 @@ func (h *Handler) RegisterRoutes(r *gin.Engine) {
 		api.GET("/anomalies", h.GetAnomalies)
 		api.GET("/correlations", h.GetCorrelations)
 		api.GET("/trends", h.GetTrends)
+		api.GET("/scenarios/cities", h.GetCityScenarios)
 		api.GET("/history/composite", h.GetHistoricalComposite)
 		api.GET("/records", h.GetRecords)
 		api.GET("/regions", h.GetRegions)
@@ -485,9 +486,9 @@ func (h *Handler) decorateStoredScore(value models.PlanetaryHealthScore) models.
 	}
 	if value.Provenance == nil {
 		value.Provenance = &models.ScoreProvenance{
-			Methodology: "stored_database_score_fallback",
-			GeneratedBy: "go-api",
-			DataSources: []string{"postgres"},
+			Methodology:  "stored_database_score_fallback",
+			GeneratedBy:  "go-api",
+			DataSources:  []string{"postgres"},
 			FallbackUsed: true,
 		}
 	}

@@ -8,7 +8,7 @@ forecasting, and planetary health scoring for the Planetary Health Index project
 ```
 ┌──────────────┐     HTTP      ┌──────────────────┐     SQL      ┌────────────┐
 │  Go Backend  │ ────────────▶ │   ML Service     │ ───────────▶ │ PostgreSQL │
-│  (ingestion) │  :9091/api    │   (FastAPI)       │   :5433      │            │
+│  (ingestion) │  :9091/api    │   (FastAPI)       │   :5432      │            │
 └──────────────┘               └──────────────────┘              └────────────┘
 ```
 
@@ -108,7 +108,7 @@ for all non-health endpoints.
 ## Database
 
 Connects to the same PostgreSQL as the Go backend:
-- Host: `localhost:5433`
+- Host: `localhost:5432`
 - Database: `planetary_health`
 - Tables read: `environmental_readings`
 - Tables written: `anomalies`, `correlations`, `planetary_health_scores`

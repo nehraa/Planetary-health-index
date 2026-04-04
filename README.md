@@ -1,6 +1,6 @@
 # Planetary Health Index
 
-A provenance-aware planetary monitoring stack. Fetches data from public APIs, detects anomalies, finds correlations, predicts trends, and surfaces score confidence and source lineage in the dashboard.
+A provenance-aware planetary monitoring stack for showing what current environmental trajectories could mean in human terms. It fetches public data, detects anomalies, finds correlations, projects short-run risk, and surfaces score confidence and source lineage in the dashboard.
 
 ## Architecture
 
@@ -28,7 +28,7 @@ migrations/
 |--------|------|---------|
 | **OpenAQ** | Air quality worldwide | PM2.5, PM10, NO₂, O₃, SO₂, CO, AQI |
 | **Open-Meteo** | Historical weather | Temperature max/avg, precipitation |
-| **NASA FIRMS** | Active fire data | Fire count, fire radiative power (MW) |
+| **NASA EONET** | Natural hazard events | Wildfires, floods, storms, drought, earthquakes, landslides, sea/lake ice, volcanoes, dust/haze, snow, water color |
 | **Mauna Loa (NOAA)** | Atmospheric CO₂ | CO₂ ppm (weekly since 1958) |
 
 ## Quick Start
@@ -36,14 +36,14 @@ migrations/
 ### 1. Create Database
 
 ```bash
-PGPASSWORD=mano_gateway_2026 psql -h localhost -p 5433 -U mano \
+PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary \
   -c "CREATE DATABASE planetary_health;"
 ```
 
 ### 2. Run Migrations
 
 ```bash
-PGPASSWORD=mano_gateway_2026 psql -h localhost -p 5433 -U mano -d planetary_health \
+PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary -d planetary_health \
   -f migrations/001_initial.sql
 ```
 
@@ -64,7 +64,7 @@ go run cmd/ingester/main.go
 # Single source
 go run cmd/ingester/main.go openaq
 go run cmd/ingester/main.go open_meteo
-go run cmd/ingester/main.go firms
+go run cmd/ingester/main.go eonet
 go run cmd/ingester/main.go mauna_loa
 ```
 
@@ -85,6 +85,7 @@ curl http://localhost:9090/api/v1/readings?hours=24
 curl http://localhost:9090/api/v1/anomalies?severity=critical
 curl http://localhost:9090/api/v1/correlations?metric=pm25
 curl http://localhost:9090/api/v1/trends?metric=co2_ppm&days=30
+curl http://localhost:9090/api/v1/scenarios/cities?years=20
 curl http://localhost:9090/api/v1/regions
 ```
 
@@ -110,6 +111,7 @@ curl -X POST http://localhost:9090/api/v1/ingest \
 | GET | `/api/v1/anomalies?severity=critical&hours=24` | Detected anomalies |
 | GET | `/api/v1/correlations?metric=pm25&period=30d` | Metric correlations |
 | GET | `/api/v1/trends?metric=X&days=30` | Trend data for charts |
+| GET | `/api/v1/scenarios/cities?years=10` | Relative city exposure scenarios over the selected horizon |
 | GET | `/api/v1/regions` | List all regions |
 | GET | `/api/v1/regions/{region}/score` | Regional health score |
 | WS | `/ws/live` | WebSocket live updates |
@@ -127,7 +129,7 @@ Uses Z-score analysis with a 30-day rolling window:
 The Planetary Health Score (0-100) is a weighted composite:
 - **Air Quality** (30%) — AQI from OpenAQ
 - **Climate** (25%) — Temperature anomalies
-- **Fire** (15%) — Active fire data from NASA FIRMS
+- **Fire** (15%) — Wildfire activity from NASA EONET
 - **Ice** (15%) — Placeholder for satellite ice data
 - **Ocean** (15%) — Placeholder for ocean health data
 
@@ -145,13 +147,27 @@ Environment variables:
 |----------|---------|-------------|
 | `PORT` | `9090` | HTTP server port |
 | `DB_HOST` | `localhost` | PostgreSQL host |
-| `DB_PORT` | `5433` | PostgreSQL port |
-| `DB_USER` | `mano` | PostgreSQL user |
-| `DB_PASSWORD` | `mano_gateway_2026` | PostgreSQL password |
+| `DB_PORT` | `5432` | PostgreSQL port |
+| `DB_USER` | `planetary` | PostgreSQL user |
+| `DB_PASSWORD` | `planetary_health_2026` | PostgreSQL password |
 | `DB_NAME` | `planetary_health` | Database name |
 | `CORS_ORIGINS` | `http://localhost:8080` | Allowed browser origins |
 | `INGEST_API_KEY` | unset | Protects manual ingestion when set |
 | `ML_SERVICE_TOKEN` | unset | Shared token for API → ML service calls |
+| `EONET_DAYS` | `30` | Trailing event window for NASA EONET ingestion |
+
+## Public Data Policy
+
+This project is intended for public/open-source use. When a source is unavailable, the backend should return no readings for that source and the UI should show `unavailable` instead of fabricated fallback values.
+
+## Projection Framing
+
+This project should describe projected risk and exposure, not deterministic fate. The product goal is to help people understand:
+
+- what is happening now
+- how current conditions compare with historical baselines
+- what continuing on the current trajectory could imply for air, floods, fires, storms, heat, ocean stress, and exposed places
+- why those changes matter in relatable terms such as health, displacement, crop stress, infrastructure damage, and loss of safe living conditions
 
 ## Cron Setup
 

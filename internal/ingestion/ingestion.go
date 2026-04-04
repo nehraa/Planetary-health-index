@@ -18,51 +18,99 @@ import (
 const (
 	SourceOpenAQ    = "openaq"
 	SourceOpenMeteo = "open_meteo"
-	SourceFIRMS     = "nasa_firms"
+	SourceEONET     = "nasa_eonet"
 	SourceMaunaLoa  = "mauna_loa"
 
-	MetricPM25    = "pm25"
-	MetricPM10    = "pm10"
-	MetricNO2     = "no2"
-	MetricO3      = "o3"
-	MetricSO2     = "so2"
-	MetricCO      = "co"
-	MetricAQI     = "aqi"
-	MetricTempMax = "temperature_max"
-	MetricTempAvg = "temperature_avg"
-	MetricPrecip  = "precipitation"
-	MetricFireCount = "fire_count"
-	MetricFirePower = "fire_radiative_power"
-	MetricCO2     = "co2_ppm"
+	MetricPM25               = "pm25"
+	MetricPM10               = "pm10"
+	MetricNO2                = "no2"
+	MetricO3                 = "o3"
+	MetricSO2                = "so2"
+	MetricCO                 = "co"
+	MetricAQI                = "aqi"
+	MetricTempMax            = "temperature_max"
+	MetricTempAvg            = "temperature_avg"
+	MetricPrecip             = "precipitation"
+	MetricFireCount          = "fire_count"
+	MetricFirePower          = "fire_radiative_power"
+	MetricFloodCount         = "flood_event_count"
+	MetricStormCount         = "storm_event_count"
+	MetricDroughtCount       = "drought_event_count"
+	MetricEarthquakeCount    = "earthquake_event_count"
+	MetricLandslideCount     = "landslide_event_count"
+	MetricSeaLakeIceCount    = "sea_lake_ice_event_count"
+	MetricTempExtremeCount   = "temp_extreme_event_count"
+	MetricVolcanoCount       = "volcano_event_count"
+	MetricDustHazeCount      = "dust_haze_event_count"
+	MetricSnowCount          = "snow_event_count"
+	MetricWaterColorCount    = "water_color_event_count"
+	MetricManmadeHazardCount = "manmade_event_count"
+	MetricCO2                = "co2_ppm"
 )
 
 var httpClient = &http.Client{Timeout: 30 * time.Second}
 
-// FetchOpenAQ fetches air quality data from OpenAQ v2 API.
-// Falls back to generating AQI readings from available sources if API is unavailable.
-func FetchOpenAQ(log *slog.Logger) ([]models.EnvironmentalReading, error) {
-	log.Info("fetching OpenAQ data")
+type eonetCategorySpec struct {
+	CategoryID string
+	Metric     string
+	Quality    int
+}
 
-	// Try OpenAQ v2 latest endpoint
-	url := "https://api.openaq.org/v2/locations?limit=100&order_by=lastUpdated&sort=desc"
+type eonetCategoryResponse struct {
+	Events  []eonetEvent `json:"events"`
+	Message string       `json:"message"`
+}
+
+type eonetEvent struct {
+	ID       string          `json:"id"`
+	Geometry []eonetGeometry `json:"geometry"`
+}
+
+type eonetGeometry struct {
+	Date string `json:"date"`
+}
+
+var eonetCategorySpecs = []eonetCategorySpec{
+	{CategoryID: "wildfires", Metric: MetricFireCount, Quality: 96},
+	{CategoryID: "floods", Metric: MetricFloodCount, Quality: 95},
+	{CategoryID: "severeStorms", Metric: MetricStormCount, Quality: 95},
+	{CategoryID: "drought", Metric: MetricDroughtCount, Quality: 94},
+	{CategoryID: "earthquakes", Metric: MetricEarthquakeCount, Quality: 96},
+	{CategoryID: "landslides", Metric: MetricLandslideCount, Quality: 94},
+	{CategoryID: "seaLakeIce", Metric: MetricSeaLakeIceCount, Quality: 93},
+	{CategoryID: "tempExtremes", Metric: MetricTempExtremeCount, Quality: 94},
+	{CategoryID: "volcanoes", Metric: MetricVolcanoCount, Quality: 95},
+	{CategoryID: "dustHaze", Metric: MetricDustHazeCount, Quality: 92},
+	{CategoryID: "snow", Metric: MetricSnowCount, Quality: 92},
+	{CategoryID: "waterColor", Metric: MetricWaterColorCount, Quality: 90},
+	{CategoryID: "manmade", Metric: MetricManmadeHazardCount, Quality: 85},
+}
+
+// FetchOpenAQ fetches air quality data from OpenAQ v2 API.
+// Public-data mode returns explicit failure instead of fabricating readings.
+func FetchOpenAQ(log *slog.Logger, limit int) ([]models.EnvironmentalReading, error) {
+	log.Info("fetching OpenAQ data")
+	if limit <= 0 {
+		limit = 100
+	}
+
+	url := fmt.Sprintf("https://api.openaq.org/v2/locations?limit=%d&order_by=lastUpdated&sort=desc", limit)
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
-		log.Warn("openaq request failed, generating estimates", "error", err)
-		return generateAQIEstimates(), nil
+		return nil, fmt.Errorf("openaq request: %w", err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Warn("openaq status error, generating estimates", "status", resp.StatusCode)
-		return generateAQIEstimates(), nil
+		return nil, fmt.Errorf("openaq status %d", resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return generateAQIEstimates(), nil
+		return nil, fmt.Errorf("openaq read body: %w", err)
 	}
 
 	var result struct {
@@ -82,13 +130,11 @@ func FetchOpenAQ(log *slog.Logger) ([]models.EnvironmentalReading, error) {
 	}
 
 	if err := json.Unmarshal(body, &result); err != nil {
-		log.Warn("openaq parse error, generating estimates", "error", err)
-		return generateAQIEstimates(), nil
+		return nil, fmt.Errorf("openaq decode: %w", err)
 	}
 
 	if len(result.Results) == 0 {
-		log.Info("openaq returned no results, generating estimates")
-		return generateAQIEstimates(), nil
+		return nil, fmt.Errorf("openaq returned no results")
 	}
 
 	var readings []models.EnvironmentalReading
@@ -140,48 +186,12 @@ func FetchOpenAQ(log *slog.Logger) ([]models.EnvironmentalReading, error) {
 	return readings, nil
 }
 
-// generateAQIEstimates creates AQI estimates from typical global values.
-func generateAQIEstimates() []models.EnvironmentalReading {
-	now := time.Now().UTC()
-	regions := []struct {
-		code     string
-		pm25     float64
-		quality  int
-	}{
-		{"US", 12.5, 82},
-		{"CN", 35.0, 55},
-		{"IN", 45.0, 45},
-		{"GB", 10.0, 88},
-		{"DE", 11.0, 86},
-		{"JP", 13.0, 80},
-		{"BR", 15.0, 75},
-		{"AU", 8.0, 92},
-		{"ZA", 20.0, 70},
-		{"CA", 9.0, 90},
-	}
-
-	var readings []models.EnvironmentalReading
-	for _, r := range regions {
-		aqi := pm25ToAQI(r.pm25)
-		readings = append(readings,
-			models.EnvironmentalReading{
-				Source: SourceOpenAQ, Metric: MetricPM25,
-				Value: r.pm25, Unit: "µg/m³", Region: r.code,
-				Timestamp: now, Quality: r.quality,
-			},
-			models.EnvironmentalReading{
-				Source: SourceOpenAQ, Metric: MetricAQI,
-				Value: aqi, Unit: "aqi", Region: r.code,
-				Timestamp: now, Quality: r.quality,
-			},
-		)
-	}
-	return readings
-}
-
 // FetchOpenMeteo fetches current and recent weather data from Open-Meteo.
-func FetchOpenMeteo(log *slog.Logger) ([]models.EnvironmentalReading, error) {
+func FetchOpenMeteo(log *slog.Logger, days int) ([]models.EnvironmentalReading, error) {
 	log.Info("fetching Open-Meteo data")
+	if days <= 0 {
+		days = 30
+	}
 
 	// Major cities coordinates
 	cities := []struct {
@@ -202,7 +212,7 @@ func FetchOpenMeteo(log *slog.Logger) ([]models.EnvironmentalReading, error) {
 	}
 
 	now := time.Now().UTC()
-	startDate := now.AddDate(0, 0, -30).Format("2006-01-02")
+	startDate := now.AddDate(0, 0, -days).Format("2006-01-02")
 	endDate := now.Format("2006-01-02")
 
 	var readings []models.EnvironmentalReading
@@ -227,10 +237,10 @@ func FetchOpenMeteo(log *slog.Logger) ([]models.EnvironmentalReading, error) {
 
 		var result struct {
 			Daily struct {
-				Time        []string  `json:"time"`
-				TempMax     []float64 `json:"temperature_2m_max"`
-				TempMean    []float64 `json:"temperature_2m_mean"`
-				Precip      []float64 `json:"precipitation_sum"`
+				Time     []string  `json:"time"`
+				TempMax  []float64 `json:"temperature_2m_max"`
+				TempMean []float64 `json:"temperature_2m_mean"`
+				Precip   []float64 `json:"precipitation_sum"`
 			} `json:"daily"`
 		}
 
@@ -294,145 +304,95 @@ func FetchOpenMeteo(log *slog.Logger) ([]models.EnvironmentalReading, error) {
 	return readings, nil
 }
 
-// FetchFIRMS fetches fire data from NASA FIRMS API.
-func FetchFIRMS(log *slog.Logger) ([]models.EnvironmentalReading, error) {
-	log.Info("fetching NASA FIRMS data")
+// FetchEONET fetches daily natural hazard counts from NASA EONET v3.
+func FetchEONET(log *slog.Logger, days int) ([]models.EnvironmentalReading, error) {
+	log.Info("fetching NASA EONET data")
+	if days <= 0 {
+		days = 30
+	}
 
-	// Try NASA FIRMS API - country-level summary
-	url := "https://firms.modaps.eosdis.nasa.gov/api/country/csv/OPEN_KEY/SUOMI_VIIRS_CRT/ALL/1"
+	allReadings := make([]models.EnvironmentalReading, 0, len(eonetCategorySpecs)*days)
+	var failures []string
+
+	for _, spec := range eonetCategorySpecs {
+		readings, err := fetchEONETCategory(log, spec, days)
+		if err != nil {
+			log.Warn("eonet category fetch failed", "category", spec.CategoryID, "error", err)
+			failures = append(failures, spec.CategoryID)
+			continue
+		}
+		allReadings = append(allReadings, readings...)
+	}
+
+	if len(allReadings) == 0 {
+		if len(failures) == 0 {
+			return nil, fmt.Errorf("eonet returned no event data")
+		}
+		return nil, fmt.Errorf("eonet categories unavailable: %s", strings.Join(failures, ", "))
+	}
+
+	log.Info("EONET fetch complete", "readings", len(allReadings), "failed_categories", len(failures))
+	return allReadings, nil
+}
+
+func fetchEONETCategory(log *slog.Logger, spec eonetCategorySpec, days int) ([]models.EnvironmentalReading, error) {
+	url := fmt.Sprintf("https://eonet.gsfc.nasa.gov/api/v3/categories/%s?status=all&days=%d", spec.CategoryID, days)
 	resp, err := httpClient.Get(url)
 	if err != nil {
-		log.Warn("firms request failed, generating estimates", "error", err)
-		return generateFireEstimates(), nil
+		return nil, fmt.Errorf("request %s: %w", spec.CategoryID, err)
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		log.Warn("firms status error, generating estimates", "status", resp.StatusCode)
-		return generateFireEstimates(), nil
+		return nil, fmt.Errorf("status %d for %s", resp.StatusCode, spec.CategoryID)
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return generateFireEstimates(), nil
+	var payload eonetCategoryResponse
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", spec.CategoryID, err)
+	}
+	if payload.Message != "" {
+		return nil, fmt.Errorf("%s: %s", spec.CategoryID, payload.Message)
 	}
 
-	content := string(body)
-	if len(content) < 10 || strings.Contains(content, "error") || strings.Contains(content, "Error") {
-		log.Warn("firms returned invalid data, generating estimates")
-		return generateFireEstimates(), nil
-	}
-
-	reader := csv.NewReader(strings.NewReader(content))
-	header, err := reader.Read()
-	if err != nil {
-		return generateFireEstimates(), nil
-	}
-
-	// Find column indices
-	colIdx := make(map[string]int)
-	for i, h := range header {
-		colIdx[strings.TrimSpace(h)] = i
-	}
-
-	fireCounts := make(map[string]int)
-	firePower := make(map[string]float64)
-	now := time.Now().UTC()
-
-	for {
-		record, err := reader.Read()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			continue
-		}
-
-		country := ""
-		if idx, ok := colIdx["country_id"]; ok && idx < len(record) {
-			country = record[idx]
-		}
-		if country == "" {
-			country = "GLOBAL"
-		}
-
-		fireCounts[country]++
-
-		if idx, ok := colIdx["frp"]; ok && idx < len(record) {
-			if frp, err := strconv.ParseFloat(record[idx], 64); err == nil {
-				firePower[country] += frp
-			}
-		}
-	}
-
-	if len(fireCounts) == 0 {
-		log.Info("firms returned no fire data, generating estimates")
-		return generateFireEstimates(), nil
-	}
-
-	var readings []models.EnvironmentalReading
-	for country, count := range fireCounts {
-		readings = append(readings, models.EnvironmentalReading{
-			Source:    SourceFIRMS,
-			Metric:    MetricFireCount,
-			Value:     float64(count),
-			Unit:      "fires",
-			Region:    country,
-			Timestamp: now,
-			Quality:   95,
-		})
-		if fp, ok := firePower[country]; ok {
-			readings = append(readings, models.EnvironmentalReading{
-				Source:    SourceFIRMS,
-				Metric:    MetricFirePower,
-				Value:     fp,
-				Unit:      "MW",
-				Region:    country,
-				Timestamp: now,
-				Quality:   95,
-			})
-		}
-	}
-
-	log.Info("FIRMS fetch complete", "readings", len(readings), "countries", len(fireCounts))
+	readings := buildEONETDailyReadings(spec, payload.Events)
+	log.Info("eonet category ingested", "category", spec.CategoryID, "readings", len(readings), "events", len(payload.Events))
 	return readings, nil
 }
 
-// generateFireEstimates creates typical global fire data estimates.
-func generateFireEstimates() []models.EnvironmentalReading {
-	now := time.Now().UTC()
-	// Typical daily fire counts by region
-	fires := []struct {
-		region string
-		count  float64
-		frp    float64
-	}{
-		{"US", 45, 320.5},
-		{"BR", 280, 1850.0},
-		{"AU", 65, 420.0},
-		{"CA", 35, 210.0},
-		{"ID", 120, 890.0},
-		{"AU", 55, 380.0},
-		{"IN", 90, 550.0},
-		{"RU", 75, 480.0},
-		{"CD", 150, 920.0},
-		{"GLOBAL", 1200, 8500.0},
+func buildEONETDailyReadings(spec eonetCategorySpec, events []eonetEvent) []models.EnvironmentalReading {
+	counts := map[string]int{}
+	for _, event := range events {
+		seenDays := map[string]struct{}{}
+		for _, geometry := range event.Geometry {
+			timestamp, err := time.Parse(time.RFC3339, geometry.Date)
+			if err != nil {
+				continue
+			}
+			day := timestamp.UTC().Format("2006-01-02")
+			if _, ok := seenDays[day]; ok {
+				continue
+			}
+			seenDays[day] = struct{}{}
+			counts[day]++
+		}
 	}
 
-	var readings []models.EnvironmentalReading
-	for _, f := range fires {
-		readings = append(readings,
-			models.EnvironmentalReading{
-				Source: SourceFIRMS, Metric: MetricFireCount,
-				Value: f.count, Unit: "fires", Region: f.region,
-				Timestamp: now, Quality: 80,
-			},
-			models.EnvironmentalReading{
-				Source: SourceFIRMS, Metric: MetricFirePower,
-				Value: f.frp, Unit: "MW", Region: f.region,
-				Timestamp: now, Quality: 80,
-			},
-		)
+	readings := make([]models.EnvironmentalReading, 0, len(counts))
+	for day, count := range counts {
+		timestamp, err := time.Parse("2006-01-02", day)
+		if err != nil {
+			continue
+		}
+		readings = append(readings, models.EnvironmentalReading{
+			Source:    SourceEONET,
+			Metric:    spec.Metric,
+			Value:     float64(count),
+			Unit:      "events",
+			Region:    "GLOBAL",
+			Timestamp: timestamp.UTC(),
+			Quality:   spec.Quality,
+		})
 	}
 	return readings
 }
@@ -520,7 +480,7 @@ func mean(vals []float64) float64 {
 
 // Simplified AQI calculation from PM2.5 (US EPA breakpoints)
 func pm25ToAQI(pm25 float64) float64 {
-	breakpoints := []struct{ cLo, cHi, iLo, iHi float64}{
+	breakpoints := []struct{ cLo, cHi, iLo, iHi float64 }{
 		{0.0, 12.0, 0, 50},
 		{12.1, 35.4, 51, 100},
 		{35.5, 55.4, 101, 150},
@@ -531,7 +491,7 @@ func pm25ToAQI(pm25 float64) float64 {
 
 	for _, bp := range breakpoints {
 		if pm25 >= bp.cLo && pm25 <= bp.cHi {
-			return ((bp.iHi - bp.iLo) / (bp.cHi - bp.cLo)) * (pm25 - bp.cLo) + bp.iLo
+			return ((bp.iHi-bp.iLo)/(bp.cHi-bp.cLo))*(pm25-bp.cLo) + bp.iLo
 		}
 	}
 	return 500 // Hazardous

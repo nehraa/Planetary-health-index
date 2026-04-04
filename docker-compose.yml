@@ -125,7 +125,7 @@ services:
       DB_NAME: ${DB_NAME:-planetary_health}
       OPENAQ_LIMIT: ${OPENAQ_LIMIT:-100}
       TEMP_DAYS: ${TEMP_DAYS:-30}
-      FIRE_DAYS: ${FIRE_DAYS:-1}
+      EONET_DAYS: ${EONET_DAYS:-30}
     depends_on:
       postgres:
         condition: service_healthy

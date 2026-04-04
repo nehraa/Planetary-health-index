@@ -4,8 +4,8 @@ import "time"
 
 // EnvironmentalReading represents a single data point from any source.
 type EnvironmentalReading struct {
-	Source    string    `json:"source"`    // "openaq", "noaa", "nasa_firms", "mauna_loa", "open_meteo"
-	Metric    string    `json:"metric"`    // "aqi", "temperature_anomaly", "fire_count", "co2_ppm"
+	Source    string    `json:"source"` // "openaq", "noaa", "nasa_eonet", "mauna_loa", "open_meteo"
+	Metric    string    `json:"metric"` // "aqi", "temperature_anomaly", "fire_count", "co2_ppm"
 	Value     float64   `json:"value"`
 	Unit      string    `json:"unit"`
 	Latitude  float64   `json:"latitude"`
@@ -40,11 +40,11 @@ type ScoreDomain struct {
 }
 
 type ScoreProvenance struct {
-	Methodology string   `json:"methodology,omitempty"`
-	GeneratedBy string   `json:"generated_by,omitempty"`
-	DataSources []string `json:"data_sources,omitempty"`
-	FallbackUsed bool    `json:"fallback_used,omitempty"`
-	ArtifactID  string   `json:"artifact_id,omitempty"`
+	Methodology  string   `json:"methodology,omitempty"`
+	GeneratedBy  string   `json:"generated_by,omitempty"`
+	DataSources  []string `json:"data_sources,omitempty"`
+	FallbackUsed bool     `json:"fallback_used,omitempty"`
+	ArtifactID   string   `json:"artifact_id,omitempty"`
 }
 
 // Anomaly is a detected statistical anomaly in environmental data.
@@ -74,10 +74,10 @@ type Correlation struct {
 
 // API response wrappers
 type APIResponse struct {
-	Status  string      `json:"status"`
-	Data    interface{} `json:"data,omitempty"`
-	Error   string      `json:"error,omitempty"`
-	Count   int         `json:"count,omitempty"`
+	Status string      `json:"status"`
+	Data   interface{} `json:"data,omitempty"`
+	Error  string      `json:"error,omitempty"`
+	Count  int         `json:"count,omitempty"`
 }
 
 type HealthResponse struct {

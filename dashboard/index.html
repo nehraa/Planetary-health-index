@@ -24,7 +24,7 @@
   <!-- ============================== -->
   <header class="dashboard-header">
     <h1 class="dashboard-title">Planetary Health Index</h1>
-    <p class="dashboard-subtitle">Trace live planetary signals, evidence quality, and model-backed forecasts</p>
+    <p class="dashboard-subtitle">Trace live planetary signals, evidence quality, and model-backed risk projections</p>
     <div class="dashboard-timestamp">
       <span id="current-time"></span> &nbsp;·&nbsp; Last update: <span id="last-update">—</span>
     </div>
@@ -247,7 +247,7 @@
     <!-- ===== Trend Charts ===== -->
     <div class="card full-width">
       <div class="card-header">
-        <span class="card-title">30-Day Trends</span>
+        <span class="card-title">30-Day Trends & Risk</span>
         <span class="card-badge live">● LIVE</span>
       </div>
       <div class="chart-tabs">
@@ -255,12 +255,52 @@
         <button class="chart-tab" data-metric="temperature">Temperature</button>
         <button class="chart-tab" data-metric="co2">CO₂</button>
         <button class="chart-tab" data-metric="fires">Fire Count</button>
+        <button class="chart-tab" data-metric="floods">Floods</button>
+        <button class="chart-tab" data-metric="storms">Storms</button>
         <button class="chart-tab" data-metric="ice">Sea Ice Extent</button>
       </div>
       <div class="chart-canvas-wrap">
         <canvas id="trend-chart"></canvas>
       </div>
       <div class="chart-legend"></div>
+    </div>
+
+    <!-- ===== City Scenarios ===== -->
+    <div class="card full-width city-scenario-card">
+      <div class="card-header">
+        <span class="card-title">City Risk Scenarios</span>
+        <span class="card-badge updated" id="city-scenario-badge">10Y</span>
+      </div>
+      <div class="city-scenario-toolbar">
+        <div class="city-scenario-intro">
+          <div class="city-scenario-copy" id="city-scenario-copy">
+            Loading city exposure scenarios from live signals and recent hazard pressure.
+          </div>
+          <div class="city-scenario-caveat" id="city-scenario-caveat">
+            Relative risk only. This is not a calibrated probability or a claim that a specific event will happen on a specific date.
+          </div>
+        </div>
+        <div class="city-scenario-slider-wrap">
+          <label class="city-scenario-label" for="city-scenario-range">Scenario Horizon</label>
+          <div class="city-scenario-range-head">
+            <span>5Y</span>
+            <strong id="city-scenario-years">10 Years</strong>
+            <span>30Y</span>
+          </div>
+          <input type="range" id="city-scenario-range" min="5" max="30" step="5" value="10">
+          <div class="city-scenario-range-ticks">
+            <span>5</span>
+            <span>10</span>
+            <span>15</span>
+            <span>20</span>
+            <span>25</span>
+            <span>30</span>
+          </div>
+        </div>
+      </div>
+      <div class="city-risk-grid" id="city-risk-grid">
+        <div class="status-empty">Loading city risk scenarios...</div>
+      </div>
     </div>
 
     <!-- ===== Anomaly Feed ===== -->

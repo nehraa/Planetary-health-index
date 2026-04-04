@@ -166,8 +166,18 @@ func resolveMetricSpec(metric string) metricSpec {
 		return metricSpec{Requested: metric, Canonical: "temperature_avg", DisplayName: "Temperature", Unit: "C", HigherIsWorse: true}
 	case "co2", "co2_ppm":
 		return metricSpec{Requested: metric, Canonical: "co2_ppm", DisplayName: "Atmospheric CO2", Unit: "ppm", HigherIsWorse: true}
-	case "fires", "fire_count":
+	case "fires", "fire_count", "wildfires":
 		return metricSpec{Requested: metric, Canonical: "fire_count", DisplayName: "Wildfire Activity", Unit: "events", HigherIsWorse: true}
+	case "floods", "flood_event_count":
+		return metricSpec{Requested: metric, Canonical: "flood_event_count", DisplayName: "Floods", Unit: "events", HigherIsWorse: true}
+	case "storms", "storm_event_count", "severe_storms":
+		return metricSpec{Requested: metric, Canonical: "storm_event_count", DisplayName: "Severe Storms", Unit: "events", HigherIsWorse: true}
+	case "drought", "drought_event_count":
+		return metricSpec{Requested: metric, Canonical: "drought_event_count", DisplayName: "Drought", Unit: "events", HigherIsWorse: true}
+	case "earthquakes", "earthquake_event_count":
+		return metricSpec{Requested: metric, Canonical: "earthquake_event_count", DisplayName: "Earthquakes", Unit: "events", HigherIsWorse: true}
+	case "landslides", "landslide_event_count":
+		return metricSpec{Requested: metric, Canonical: "landslide_event_count", DisplayName: "Landslides", Unit: "events", HigherIsWorse: true}
 	case "ice", "ice_coverage", "sea_ice_extent":
 		return metricSpec{Requested: metric, Canonical: "ice_coverage", DisplayName: "Arctic Sea Ice Extent", Unit: "million sq km", HigherIsWorse: false}
 	default:

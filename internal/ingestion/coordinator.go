@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/planetary-health-index/planetary-health/internal/config"
 	"github.com/planetary-health-index/planetary-health/internal/database"
 	"github.com/planetary-health-index/planetary-health/internal/models"
 )
@@ -13,20 +14,30 @@ import (
 type Fetcher func(log *slog.Logger) ([]models.EnvironmentalReading, error)
 
 type Ingester struct {
-	db      *database.DB
-	log     *slog.Logger
+	db       *database.DB
+	log      *slog.Logger
 	fetchers map[string]Fetcher
 }
 
 func NewIngester(db *database.DB, log *slog.Logger) *Ingester {
+	cfg := config.Load()
+	fetchEONET := func(log *slog.Logger) ([]models.EnvironmentalReading, error) {
+		return FetchEONET(log, cfg.Ingestion.EONETDays)
+	}
+
 	return &Ingester{
 		db:  db,
 		log: log,
 		fetchers: map[string]Fetcher{
-			"openaq":     FetchOpenAQ,
-			"open_meteo": FetchOpenMeteo,
-			"firms":      FetchFIRMS,
-			"mauna_loa":  FetchMaunaLoa,
+			"openaq": func(log *slog.Logger) ([]models.EnvironmentalReading, error) {
+				return FetchOpenAQ(log, cfg.Ingestion.OpenAQLimit)
+			},
+			"open_meteo": func(log *slog.Logger) ([]models.EnvironmentalReading, error) {
+				return FetchOpenMeteo(log, cfg.Ingestion.TemperatureDays)
+			},
+			"eonet":     fetchEONET,
+			"firms":     fetchEONET,
+			"mauna_loa": FetchMaunaLoa,
 		},
 	}
 }
