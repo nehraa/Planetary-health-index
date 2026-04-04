@@ -16,11 +16,13 @@ import (
 
 func main() {
 	var (
-		refreshCmd  = flag.Bool("refresh", false, "Refresh city elevation data from external sources")
-		addCmd      = flag.String("add", "", "Add a new city (format: 'id:name:country:lat:lon')")
-		listCmd     = flag.Bool("list", false, "List all cities")
-		updateElev  = flag.String("update-elevation", "", "Update elevation for specific city ID")
-		batchUpdate = flag.Bool("batch-update-elevations", false, "Update elevations for all cities missing data")
+		refreshCmd     = flag.Bool("refresh", false, "Refresh city elevation data from external sources")
+		addCmd         = flag.String("add", "", "Add a new city (format: 'id:name:country:lat:lon')")
+		listCmd        = flag.Bool("list", false, "List all cities")
+		updateElev     = flag.String("update-elevation", "", "Update elevation for specific city ID")
+		batchUpdate    = flag.Bool("batch-update-elevations", false, "Update elevations for all cities missing data")
+		updatePop      = flag.String("update-population", "", "Update population for specific city ID")
+		batchUpdatePop = flag.Bool("batch-update-populations", false, "Update populations for all cities from World Bank API")
 	)
 	flag.Parse()
 
@@ -35,6 +37,7 @@ func main() {
 	defer db.Close()
 
 	elevService := geo.NewElevationService(logger)
+	popService := geo.NewPopulationService(logger)
 
 	switch {
 	case *listCmd:
@@ -45,8 +48,12 @@ func main() {
 		updateCityElevation(db, elevService, *updateElev, logger)
 	case *batchUpdate:
 		batchUpdateElevations(db, elevService, logger)
+	case *updatePop != "":
+		updateCityPopulation(db, popService, *updatePop, logger)
+	case *batchUpdatePop:
+		batchUpdatePopulations(db, popService, logger)
 	case *refreshCmd:
-		refreshAllCityData(db, elevService, logger)
+		refreshAllCityData(db, elevService, popService, logger)
 	default:
 		flag.Usage()
 		os.Exit(1)
@@ -175,7 +182,7 @@ func batchUpdateElevations(db *database.DB, elevService *geo.ElevationService, l
 	logger.Info("batch update complete", "updated", updated, "failed", failed, "skipped", len(cities)-updated-failed)
 }
 
-func refreshAllCityData(db *database.DB, elevService *geo.ElevationService, logger *slog.Logger) {
+func refreshAllCityData(db *database.DB, elevService *geo.ElevationService, popService *geo.PopulationService, logger *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
@@ -214,4 +221,84 @@ func refreshAllCityData(db *database.DB, elevService *geo.ElevationService, logg
 	}
 
 	logger.Info("refresh complete")
+}
+
+func updateCityPopulation(db *database.DB, popService *geo.PopulationService, cityID string, logger *slog.Logger) {
+	city, err := db.GetCity(cityID)
+	if err != nil {
+		logger.Error("failed to get city", "id", cityID, "error", err)
+		os.Exit(1)
+	}
+	if city == nil {
+		logger.Error("city not found", "id", cityID)
+		os.Exit(1)
+	}
+
+	population, err := popService.GetPopulation(city.Country)
+	if err != nil {
+		logger.Error("failed to fetch population", "city", city.Name, "error", err)
+		os.Exit(1)
+	}
+
+	// Update city with new population
+	city.PopulationMillions = population
+	city.DataSource = "world_bank"
+	if err := db.UpsertCity(*city); err != nil {
+		logger.Error("failed to update city population", "id", cityID, "error", err)
+		os.Exit(1)
+	}
+
+	logger.Info("population updated", "city", city.Name, "population_millions", population)
+}
+
+func batchUpdatePopulations(db *database.DB, popService *geo.PopulationService, logger *slog.Logger) {
+	cities, err := db.GetAllCities()
+	if err != nil {
+		logger.Error("failed to get cities", "error", err)
+		os.Exit(1)
+	}
+
+	logger.Info("starting batch population update", "total_cities", len(cities))
+
+	// Group cities by country to avoid duplicate API calls
+	countryMap := make(map[string][]database.City)
+	for _, city := range cities {
+		countryMap[city.Country] = append(countryMap[city.Country], city)
+	}
+
+	updated := 0
+	failed := 0
+
+	for country, citiesInCountry := range countryMap {
+		logger.Info("fetching population for country", "country", country, "cities", len(citiesInCountry))
+
+		population, err := popService.GetPopulation(country)
+		if err != nil {
+			logger.Warn("failed to fetch population", "country", country, "error", err)
+			failed += len(citiesInCountry)
+			time.Sleep(1 * time.Second) // Rate limiting
+			continue
+		}
+
+		// Note: This uses country-level urban population as a proxy
+		// In reality, each city should have its metro area population
+		// For now, we use the country total / number of major cities as rough estimate
+		estimatedCityPop := population / float64(len(citiesInCountry))
+
+		for _, city := range citiesInCountry {
+			city.PopulationMillions = estimatedCityPop
+			city.DataSource = "world_bank_estimate"
+			if err := db.UpsertCity(city); err != nil {
+				logger.Warn("failed to update city", "city", city.Name, "error", err)
+				failed++
+				continue
+			}
+			updated++
+		}
+
+		logger.Info("population updated for cities", "country", country, "cities_updated", len(citiesInCountry))
+		time.Sleep(1 * time.Second) // Rate limiting
+	}
+
+	logger.Info("batch population update complete", "updated", updated, "failed", failed)
 }
