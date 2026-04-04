@@ -24,7 +24,7 @@ from data import db
 from models.anomaly import AnomalyDetector
 from models.correlation import CorrelationEngine
 from models.prediction import Predictor
-from models.climate_projection import ClimateProjector, get_projector
+from models.climate_projection import get_projector
 from models.health_score import HealthScoreCalculator
 
 logger = logging.getLogger(__name__)

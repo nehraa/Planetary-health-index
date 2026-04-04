@@ -39,17 +39,17 @@ migrations/
 ### 1. Create Database
 
 ```bash
-PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary \
+PGPASSWORD=<your-password> psql -h localhost -p 5432 -U planetary \
   -c "CREATE DATABASE planetary_health;"
 ```
 
 ### 2. Run Migrations
 
 ```bash
-PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary -d planetary_health \
+PGPASSWORD=<your-password> psql -h localhost -p 5432 -U planetary -d planetary_health \
   -f migrations/001_initial.sql
 
-PGPASSWORD=planetary_health_2026 psql -h localhost -p 5432 -U planetary -d planetary_health \
+PGPASSWORD=<your-password> psql -h localhost -p 5432 -U planetary -d planetary_health \
   -f migrations/002_cities.sql
 ```
 
@@ -155,7 +155,7 @@ Environment variables:
 | `DB_HOST` | `localhost` | PostgreSQL host |
 | `DB_PORT` | `5432` | PostgreSQL port |
 | `DB_USER` | `planetary` | PostgreSQL user |
-| `DB_PASSWORD` | `planetary_health_2026` | PostgreSQL password |
+| `DB_PASSWORD` | *(required)* | PostgreSQL password |
 | `DB_NAME` | `planetary_health` | Database name |
 | `CORS_ORIGINS` | `http://localhost:8080` | Allowed browser origins |
 | `INGEST_API_KEY` | unset | Protects manual ingestion when set |

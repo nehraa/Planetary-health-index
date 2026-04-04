@@ -13,13 +13,10 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from typing import Optional
-from datetime import datetime, timedelta
+from datetime import datetime
 
-import numpy as np
 import pandas as pd
-from scipy import stats
 
-import config
 from utils.stats import linear_trend_slope
 
 logger = logging.getLogger(__name__)

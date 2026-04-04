@@ -1,7 +1,6 @@
 package api
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/planetary-health-index/planetary-health/internal/geo"
 	"github.com/planetary-health-index/planetary-health/internal/models"
 )
 
@@ -19,6 +19,7 @@ const (
 	cityScenarioTTL         = 15 * time.Minute
 	cityScenarioHazardDays  = 180
 	cityScenarioWeatherDays = 365 // Historical lookback for seasonal context (1 year)
+	maxConcurrentCityBuilds = 10  // Limit concurrent city scenario builds to avoid overwhelming external APIs
 )
 
 type scenarioCityConfig struct {
@@ -243,10 +244,15 @@ func (h *Handler) buildCityScenarioPayload(years int) (*cityScenarioPayload, err
 	errCh := make(chan error, len(citiesConfig))
 	var wg sync.WaitGroup
 
+	// Use a semaphore to limit concurrent builds
+	sem := make(chan struct{}, maxConcurrentCityBuilds)
+
 	for idx, city := range citiesConfig {
 		wg.Add(1)
 		go func(idx int, city scenarioCityConfig) {
 			defer wg.Done()
+			sem <- struct{}{}        // Acquire semaphore
+			defer func() { <-sem }() // Release semaphore
 			card, buildErr := h.buildCityScenarioCard(city, years, hazardData, hazardFailures)
 			if buildErr != nil {
 				errCh <- buildErr
@@ -517,6 +523,8 @@ func hazardPressureForCity(city scenarioCityConfig, hazard scenarioHazardCategor
 	now := time.Now().UTC()
 	sum := 0.0
 
+	cityPoint := geo.Point{Lat: city.Lat, Lon: city.Lon}
+
 	for _, event := range events {
 		eventImpact := 0.0
 		for _, point := range event.Points {
@@ -524,7 +532,8 @@ func hazardPressureForCity(city scenarioCityConfig, hazard scenarioHazardCategor
 			if daysAgo < 0 || daysAgo > float64(windowDays) {
 				continue
 			}
-			distance := haversineKM(city.Lat, city.Lon, point.Lat, point.Lon)
+			eventPoint := geo.Point{Lat: point.Lat, Lon: point.Lon}
+			distance := geo.Distance(cityPoint, eventPoint)
 			if distance > hazard.RadiusKM {
 				continue
 			}
@@ -686,40 +695,6 @@ func scenarioYearsScale(years int) float64 {
 	return 1.0
 }
 
-// enforceMonotonicRisk ensures risk scores are non-decreasing across horizons
-func enforceMonotonicRisk(scores map[int]float64) map[int]float64 {
-	horizons := []int{5, 10, 15, 20, 25, 30}
-	adjusted := make(map[int]float64, len(scores))
-	var prevRisk float64
-	for i, h := range horizons {
-		score, ok := scores[h]
-		if !ok {
-			continue
-		}
-		if i == 0 {
-			adjusted[h] = score
-			prevRisk = score
-			continue
-		}
-		escalation := 1.0 + (float64(h-5) * 0.008)
-		if prevRisk >= 80 {
-			escalation *= 1.15
-		} else if prevRisk >= 65 {
-			escalation *= 1.08
-		} else if prevRisk >= 50 {
-			escalation *= 1.04
-		}
-		minRisk := prevRisk * escalation
-		if score < minRisk {
-			adjusted[h] = minRisk
-		} else {
-			adjusted[h] = score
-			prevRisk = score
-		}
-	}
-	return adjusted
-}
-
 func scaleScenarioRisk(value, scale float64) float64 {
 	return roundHistoryValue(clamp(value*scale, 0, 100))
 }
@@ -801,167 +776,4 @@ func floatValue(value any) (float64, bool) {
 	default:
 		return 0, false
 	}
-}
-
-func haversineKM(lat1, lon1, lat2, lon2 float64) float64 {
-	const earthRadiusKM = 6371.0
-	dLat := degreesToRadians(lat2 - lat1)
-	dLon := degreesToRadians(lon2 - lon1)
-	lat1Rad := degreesToRadians(lat1)
-	lat2Rad := degreesToRadians(lat2)
-
-	sinLat := math.Sin(dLat / 2)
-	sinLon := math.Sin(dLon / 2)
-
-	a := sinLat*sinLat + math.Cos(lat1Rad)*math.Cos(lat2Rad)*sinLon*sinLon
-	c := 2 * math.Atan2(math.Sqrt(a), math.Sqrt(1-a))
-	return earthRadiusKM * c
-}
-
-func degreesToRadians(value float64) float64 {
-	return value * math.Pi / 180
-}
-
-// MLServiceProjection represents a climate projection response from the ML service
-type MLServiceProjection struct {
-	CityID       string  `json:"city_id"`
-	HorizonYears int     `json:"horizon_years"`
-	RiskScore    float64 `json:"risk_score"`
-	Confidence   float64 `json:"confidence"`
-	Trend        string  `json:"trend"`
-	ModelType    string  `json:"model_type"`
-	Factors      map[string]interface{} `json:"factors"`
-}
-
-// requestMLProjection requests a climate projection from the ML service
-func (h *Handler) requestMLProjection(city scenarioCityConfig, years int) (*MLServiceProjection, error) {
-	if strings.TrimSpace(h.mlServiceURL) == "" {
-		return nil, fmt.Errorf("ML service not configured")
-	}
-
-	reqBody := map[string]interface{}{
-		"city_id":        city.ID,
-		"city_data": map[string]interface{}{
-			"lat":                city.Lat,
-			"lon":                city.Lon,
-			"elevation_m":        city.ElevationM,
-			"population_millions": city.PopulationMillions,
-			"coastal":            city.Coastal,
-			"river_delta":        city.RiverDelta,
-			"wildland_edge":      city.WildlandEdge,
-			"slope_exposure":     city.SlopeExposure,
-			"heat_vulnerability": city.HeatVulnerability,
-		},
-		"metric":       "risk_score",
-		"horizon_years": years,
-		"history_days":  cityScenarioWeatherDays,
-	}
-
-	body, err := json.Marshal(reqBody)
-	if err != nil {
-		return nil, fmt.Errorf("marshal request: %w", err)
-	}
-
-	url := strings.TrimRight(h.mlServiceURL, "/") + "/project/climate"
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-	if strings.TrimSpace(h.mlServiceToken) != "" {
-		req.Header.Set("Authorization", "Bearer "+h.mlServiceToken)
-	}
-
-	resp, err := h.httpClient.Do(req)
-	if err != nil {
-		return nil, fmt.Errorf("ML service unavailable: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		return nil, fmt.Errorf("ML service returned %d", resp.StatusCode)
-	}
-
-	var result struct {
-		CityID      string                 `json:"city_id"`
-		HorizonYears int                   `json:"horizon_years"`
-		Message     string                 `json:"message"`
-		Projection  *MLServiceProjection   `json:"projection"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("decode response: %w", err)
-	}
-
-	if result.Projection == nil {
-		return nil, fmt.Errorf("no projection available: %s", result.Message)
-	}
-
-	return result.Projection, nil
-}
-
-// calculateCurrentAnomaly compares current signals to seasonal baseline
-func (h *Handler) calculateCurrentAnomaly(city scenarioCityConfig) (map[string]float64, error) {
-	// Fetch current data
-	cfg := liveRegionConfig{Name: city.Name, Lat: city.Lat, Lon: city.Lon}
-	
-	var anomalies = make(map[string]float64)
-	
-	// Get air quality data - compare recent to historical seasonal
-	air, err := h.fetchRegionAirQuality(cfg, cityScenarioWeatherDays)
-	if err == nil && len(air.HourlyAQI) > 30 {
-		recent := air.CurrentAQI
-		historicalAvg := 0.0
-		count := 0
-		for _, aqi := range air.HourlyAQI {
-			historicalAvg += aqi
-			count++
-		}
-		if count > 0 {
-			historicalAvg /= float64(count)
-			anomalies["aqi"] = recent - historicalAvg
-		}
-	} else {
-		anomalies["aqi"] = 0
-	}
-	
-	// Get weather data - compare recent temp to seasonal
-	weather, err := h.fetchRegionWeather(cfg, cityScenarioWeatherDays)
-	if err == nil && len(weather.DailyTemps) > 0 {
-		baseline := meanOrZero(weather.DailyTemps)
-		if baseline > 0 {
-			anomalies["temperature"] = weather.CurrentTemp - baseline
-		}
-	} else {
-		anomalies["temperature"] = 0
-	}
-	
-	return anomalies, nil
-}
-
-// useMLProjectionWithFallback tries ML service then falls back to local calculation
-func (h *Handler) useMLProjectionWithFallback(city scenarioCityConfig, years int, 
-	localRisk float64, hazardData map[string][]scenarioHazardEvent) float64 {
-	
-	// Try ML service first
-	if h.mlServiceURL != "" {
-		mlResult, err := h.requestMLProjection(city, years)
-		if err == nil && mlResult != nil {
-			h.log.Info("Using ML projection for city scenario",
-				"city", city.Name,
-				"years", years,
-				"model", mlResult.ModelType,
-				"confidence", mlResult.Confidence,
-			)
-			// Blend ML result with local calculation (weighted average)
-			blended := 0.6*mlResult.RiskScore + 0.4*localRisk
-			return clamp(blended, 0, 100)
-		}
-		h.log.Warn("ML projection failed, using local calculation",
-			"city", city.Name,
-			"error", err,
-		)
-	}
-	
-	return localRisk
 }

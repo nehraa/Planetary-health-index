@@ -503,7 +503,7 @@ func (db *DB) GetAllCities() ([]City, error) {
 			&c.ElevationM, &c.PopulationMillions, &c.Coastal, &c.RiverDelta,
 			&c.WildlandEdge, &c.SlopeExposure, &c.HeatVulnerability,
 			&c.DataSource, &c.UpdatedAt); err != nil {
-			continue
+			return nil, fmt.Errorf("scan city row: %w", err)
 		}
 		cities = append(cities, c)
 	}
