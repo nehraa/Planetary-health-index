@@ -24,6 +24,7 @@ from data import db
 from models.anomaly import AnomalyDetector
 from models.correlation import CorrelationEngine
 from models.prediction import Predictor
+from models.climate_projection import ClimateProjector, get_projector
 from models.health_score import HealthScoreCalculator
 
 logger = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ router = APIRouter()
 _detector = AnomalyDetector()
 _engine = CorrelationEngine()
 _predictor = Predictor()
+_projector = get_projector()
 _calculator = HealthScoreCalculator()
 
 
@@ -533,4 +535,120 @@ async def get_insights():
 
     except Exception as e:
         logger.error("Failed to fetch insights: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# ── Climate Projection Routes ─────────────────────────────────────
+
+
+class ClimateProjectionRequest(BaseModel):
+    """Request body for multi-year climate risk projection."""
+    city_id: str = Field(..., description="City identifier")
+    city_data: dict = Field(default={}, description="City context (lat, lon, elevation, etc.)")
+    metric: str = Field(default="risk_score", description="Primary risk metric to project")
+    horizon_years: int = Field(default=10, description="Projection horizon (5/10/15/20/25/30)")
+    history_days: int = Field(default=365, description="Historical lookback in days for seasonal baseline")
+
+
+class ClimateProjectionAllRequest(BaseModel):
+    """Request body for projections across all horizons."""
+    city_id: str = Field(..., description="City identifier")
+    city_data: dict = Field(default={}, description="City context")
+    history_days: int = Field(default=365, description="Historical lookback in days")
+
+
+@router.post("/project/climate")
+async def project_climate(request: ClimateProjectionRequest):
+    """Generate multi-year climate risk projection for a city.
+
+    Uses historical seasonal patterns, trend analysis, and climate
+    science-based escalation factors. Returns risk projection for
+    specified time horizon.
+    """
+    try:
+        end = datetime.utcnow()
+        start = end - timedelta(days=request.history_days)
+
+        data = db.fetch_readings(
+            metric=request.metric,
+            region=request.city_id,
+            start=start,
+            end=end,
+        )
+
+        if data.empty:
+            return {
+                "city_id": request.city_id,
+                "horizon_years": request.horizon_years,
+                "message": "No historical data available for projection",
+                "projection": None,
+            }
+
+        result = _projector.project_city_risk(
+            city_id=request.city_id,
+            city_data=request.city_data,
+            historical_series=data,
+            horizon_years=request.horizon_years,
+        )
+
+        if result is None:
+            return {
+                "city_id": request.city_id,
+                "horizon_years": request.horizon_years,
+                "message": "Insufficient data for reliable projection",
+                "projection": None,
+            }
+
+        return {
+            "city_id": request.city_id,
+            "horizon_years": request.horizon_years,
+            "projection": result.to_dict(),
+        }
+
+    except Exception as e:
+        logger.error("Climate projection failed: %s", e, exc_info=True)
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.post("/project/climate/all")
+async def project_climate_all(request: ClimateProjectionAllRequest):
+    """Generate climate risk projections for all valid time horizons.
+
+    Returns projections for 5, 10, 15, 20, 25, and 30 year horizons
+    with monotonic enforcement (risk always increases with time).
+    """
+    try:
+        end = datetime.utcnow()
+        start = end - timedelta(days=request.history_days)
+
+        data = db.fetch_readings(
+            metric="risk_score",
+            region=request.city_id,
+            start=start,
+            end=end,
+        )
+
+        if data.empty:
+            return {
+                "city_id": request.city_id,
+                "message": "No historical data available for projections",
+                "projections": {},
+            }
+
+        results = _projector.project_all_horizons(
+            city_id=request.city_id,
+            city_data=request.city_data,
+            historical_series=data,
+        )
+
+        return {
+            "city_id": request.city_id,
+            "projections": {
+                str(k): v.to_dict() for k, v in results.items()
+            },
+            "methodology": "seasonal_trend_with_monotonic_enforcement",
+        }
+
+    except Exception as e:
+        logger.error("Multi-horizon climate projection failed: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
